@@ -229,7 +229,7 @@ const TIERS = [
 /** What the road can use. Buildings in the town add to it. */
 export type Kit = { gates: string[]; stones: Barrier['kind'][]; curves: CurveKind[]; fresh?: string[] }
 export const BASE: Kit = { gates: ['add', 'times', 'timesAdd', 'addTimes', 'less'], stones: ['basalt', 'marble', 'geode'], curves: ['line', 'parabola'] }
-const makePair = (r: Rng, kit: Kit, tier: number, n: number): [Gate, Gate] => {
+const makePair = (r: Rng, kit: Kit, tier: number, n: number, most: number): [Gate, Gate] => {
   let last: [Gate, Gate] | undefined
   const open = TIERS[tier].filter(k => kit.gates.includes(k)), kinds = open.length > 1 ? open : kit.gates
   // Lean towards what was learned most recently, so a new building shows up on the very next road.
@@ -240,6 +240,8 @@ const makePair = (r: Rng, kit: Kit, tier: number, n: number): [Gate, Gate] => {
     const pair: [Gate, Gate] = [makeGate(r, a, n), makeGate(r, b, n)]
     const [x, y] = pair.map(g => tidy(through(g, n)))
     last = pair
+    // n² can run away with the biggest swarm you could have here.
+    if (most > 20 && pair.some(g => through(g, most) > 4 * most)) continue
     const ratio = Math.max(x, y) / Math.min(x, y)
     // Close enough that you have to work it out, far enough apart that it matters.
     if (Math.min(x, y) > 0 && ratio > 1.12 && ratio < 1.7 && Math.max(x, y) > 1.25 * n && Math.min(x, y) > n * 0.9) return pair
@@ -352,7 +354,7 @@ const draft = (seed: number, attempt: number, kit: Kit) => {
     const typical = reach[Math.floor((reach.length - 1) * 0.7)]
     const s: Stage = p === 'wall' ? { type: 'wall', options: makeWall(r, kit, typical, reach) }
       : p === 'curve' ? { type: 'curve', kind: 'line', seed: 0 }
-      : { type: 'gate', options: makePair(r, kit, p, typical) }
+      : { type: 'gate', options: makePair(r, kit, p, typical, reach[reach.length - 1]) }
     stages.push(s)
     const out = new Set<number>()
     for (const n of reach) for (let c = 0; c < (s.type === 'curve' ? 1 : s.options.length); c++) out.add(apply(s, c, n))
