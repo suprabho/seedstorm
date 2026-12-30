@@ -38,7 +38,7 @@ export function App() {
   const [plot, setPlot] = useState<PlotId | null>(null)
   const [map, setMap] = useState(false)
   const [fresh, setFresh] = useState<PlotId | null>(null)
-  const [region, setRegion] = useState<Region>('coast')
+  const [region, setRegion] = useState<Region>(kept?.at.trip.region ?? 'coast')
   const [road, setRoad] = useState<Road>(() => kept?.road ?? freshRoad(newSeed, kitOf(save)))
   const roadNow = useRef(road); roadNow.current = road
   const [hud, setHud] = useState<Hud | null>(null)
@@ -56,7 +56,7 @@ export function App() {
     g.init(host.current!).then(() => {
       if (gone) { g.destroy(); return }
       game.current = g; (window as unknown as { seedstorm: Game }).seedstorm = g
-      g.load(road)
+      g.load(road, kept?.at.trip)
       if (kept) { g.resume(kept.at); pause(true) }
     }).catch(e => { console.error(e); setBroken(true) })
     const keep = () => keepRun(roadNow.current, g.snapshot())
