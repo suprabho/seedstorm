@@ -2,8 +2,9 @@ import 'pixi.js/unsafe-eval'
 import { Application, CanvasSource, Container, Graphics, Rectangle, Sprite, Text, Texture } from 'pixi.js'
 import { STONE, STONES, polyhedron, ringedMentor, stoneHeight, swarmKind, type Rock } from './kit/iso-stones.js'
 import { glassSprite, pool, sea } from './kit/iso-glass.js'
-import { PAL, chunk, cone, flower, gate, iceWall, monolith, tile, tree, type Thing } from './kit/iso-kit.js'
+import { PAL, chunk, cone, flower, gate, iceWall, tile, tree, type Thing } from './kit/iso-kit.js'
 import { CURVES, FIELD_LENGTH, apply, barrierLabel, barrierSum, fmt, gateSum, rng, share, stepLabel, touches, wave, type Barrier, type Curve, type Road, type Stage, type Step } from './math'
+import { Monolith, bakeMonolith } from './monolith'
 import { sfx } from './sound'
 
 // Positions are in road pixels: u across the screen, v up the road, z above the ground.
@@ -47,7 +48,7 @@ export class Game {
   private plants: Plant[] = []
   private later: { t: number; f: () => void }[] = []
   private badge!: Text
-  private monoText?: Text
+  private mono!: Monolith
   private road!: Road
   private stageV: number[] = []
   private endV = 0
@@ -143,7 +144,11 @@ export class Game {
     this.bakeOne('mentor', ringedMentor('cube', 0.42), 26)
     this.bakeOne('wall-ice', iceWall(4), 23, PAL.water, 44)
     this.bakeOne('gate', gate(5.4, 3.3))
-    this.bakeOne('mono', monolith(), 46, PAL.gate, 150)
+    bakeMonolith((name, t, scale) => this.bakeOne(name, t, scale), (name, w, h, ax, ay, paint) => {
+      const c = document.createElement('canvas'); c.width = w * DPR; c.height = h * DPR
+      const k = c.getContext('2d')!; k.scale(DPR, DPR); paint(k)
+      this.cells.push({ name, canvas: c, x: -ax, y: -ay })
+    })
     for (let i = 0; i < 5; i++) { this.bakeOne(`chip${i}`, chunk(i + 1)); this.bakeOne(`chipc${i}`, chunk(i + 6, [PAL.blossom, PAL.seed, PAL.leafB, PAL.water, PAL.gate][i])) }
     this.bakeOne('icechip', chunk(3, PAL.ice))
     const plants = [flower(), flower(PAL.gate, 0.4), flower(PAL.white, 0.6), cone(1.5), tree(), tree(0.36, PAL.blossom), cone(1.1, PAL.leafB)]
@@ -174,8 +179,8 @@ export class Game {
     this.line.clear()
     this.road = road; this.random = rng(road.seed + 11); this.patch = Math.floor(this.random() * this.dim.rocks.length)
     this.si = 0; this.u = this.wantU = 0; this.v = 0; this.z = 0; this.cam = 0; this.camLift = 0
-    this.n = road.start; this.steps = []; this.smashed = 0; this.chain = 0; this.hits = 0; this.total = 0; this.freeze = this.shake = 0
-    this.monoText = undefined; this.won = false; this.sum = undefined; this.keys.clear(); this.drag = null
+    this.n = road.start; this.steps = []; this.smashed = 0; this.chain = 0; this.hits = 0; this.total = 0; this.freeze = this.shake = this.linger = 0
+    this.won = false; this.sum = undefined; this.keys.clear(); this.drag = null
 
     let v = 460
     this.stageV = road.stages.map((s, i) => {
@@ -305,11 +310,20 @@ export class Game {
     }
   }
   private addMonolith() {
-    const box = new Container(), v = this.endV
-    box.addChild(this.sprite('mono', 0, 0)); box.position.set(0, -v)
-    const t = this.label(fmt(this.road.monolith), 34, PAL.ink, 96); t.y = -170
-    box.addChild(t); this.monoText = t
-    this.put({ u: 0, v, r: 0, s: box, kind: 'mono', size: 3 })
+    const v = this.endV
+    this.mono = new Monolith({
+      sprite: name => this.sprite(name, 0, 0),
+      plate: text => {
+        const t = this.label(text, 34, PAL.white), w = t.width + 26, h = t.height + 6
+        return Object.assign(new Container({ children: [new Graphics().roundRect(-w / 2, -h / 2, w, h, 12).fill(PAL.ink), t] }), { set: (s: string) => { t.text = s } })
+      },
+      burst: (du, dv, z, count, power) => this.burst(du, v + dv, z, count, power, 'obsidian'),
+      shake: n => { this.shake = Math.max(this.shake, n) },
+      sound: sfx, calm: this.calm,
+    }, fmt(this.road.monolith))
+    this.mono.box.position.set(0, -v)
+    this.mono.plate.position.set(0, -v - 176); this.over.addChild(this.mono.plate) // over the swarm, so the count stays readable
+    this.put({ u: 0, v, r: 0, s: this.mono.box, kind: 'mono', size: 3 })
   }
 
   // ---------- input ----------
@@ -357,7 +371,8 @@ export class Game {
     if (!this.road || this.paused) return
     this.keepUp(real)
     if (this.freeze > 0) { this.freeze -= real; this.jolt(real); return }
-    const dt = real
+    const dt = real * (1 - 0.7 * this.linger)
+    this.linger = Math.max(0, this.linger - real * 2)
     this.time += dt
     if (this.chainT > 0 && (this.chainT -= dt) <= 0) { this.chain = 0; this.hud() }
     for (let i = this.later.length - 1; i >= 0; i--) if ((this.later[i].t -= dt) <= 0) this.later.splice(i, 1)[0].f()
@@ -365,8 +380,11 @@ export class Game {
     if (this.phase === 'run') this.run(dt)
     else if (this.phase === 'fly') this.fly(dt)
     else if (this.phase === 'mono') this.siege(dt)
-    this.moveSeeds(dt); this.moveChunks(dt); this.grow(dt); this.place(); this.jolt(real)
+    this.moveSeeds(dt); this.moveChunks(dt); this.grow(dt)
+    if (this.mono.box.visible) this.mono.update(dt)
+    this.place(); this.jolt(real)
   }
+  private linger = 0 // 1 is slow motion, for the moment the Monolith breaks
   private slow = 0
   /** If a device can't hold about 45 frames a second, draw fewer pixels rather than stutter. */
   private keepUp(dt: number) {
@@ -447,21 +465,31 @@ export class Game {
     const left = Math.max(0, Math.ceil(m - Math.max(0, this.n) * p - 1e-6)) // a swarm below zero can't lift a stone
     if (left !== this.monoLeft) {
       this.monoLeft = left
-      if (this.monoText) this.monoText.text = fmt(left)
-      if (Math.random() < 0.35) { sfx.rumble(); this.burst((Math.random() - 0.5) * 90, this.endV - 20, 60 + Math.random() * 110, 3, 0.7); this.shake = Math.max(this.shake, 2 + p * 5) }
+      this.mono.hit(1 - left / m, fmt(left))
+      if (Math.random() < 0.3) { sfx.rumble(); this.burst((Math.random() - 0.5) * 90, this.endV - 20, 60 + Math.random() * 180, 2, 0.6); this.shake = Math.max(this.shake, 2 + p * 4) }
     }
     const o = this.objs.find(q => q.kind === 'mono')!
-    o.s.x = this.calm ? 0 : Math.sin(this.time * 70) * p * 2.4
     if (o.alive && left === 0) { this.won = true; this.finale(o); return }
-    if (o.alive && p >= 1) { this.won = false; o.s.x = 0; this.phase = 'done'; this.hud(); this.later.push({ t: 0.9, f: () => this.finish() }) }
+    if (o.alive && p >= 1) { this.won = false; this.mono.hold(); this.phase = 'done'; this.hud(); this.later.push({ t: 1.2, f: () => this.finish() }) }
   }
   private finale(o: Thing2) {
-    o.alive = false; o.s.visible = false; this.phase = 'done'; this.smashed++
-    this.freeze = this.calm ? 0 : 0.16; this.shake = 20; sfx.finale()
-    for (let i = 0; i < 9; i++) this.burst((Math.random() - 0.5) * 120, this.endV + (Math.random() - 0.5) * 60, i * 26, 16, 1.7)
-    for (let i = 1; i < 26; i++) this.later.push({ t: i * 0.055, f: () => this.bloom(0, this.endV, i * 24, 0.5) })
-    this.later.push({ t: 2.4, f: () => this.finish() })
-    this.hud()
+    o.alive = false; this.phase = 'done'; this.smashed++; this.hud()
+    this.mono.fall(() => {
+      this.freeze = this.calm ? 0 : 0.12; this.linger = this.calm ? 0 : 1; this.shake = 24; sfx.finale()
+      for (let i = 0; i < 9; i++) this.burst((Math.random() - 0.5) * 120, this.endV + (Math.random() - 0.5) * 60, i * 30, 9, 1.6, 'obsidian')
+      for (let i = 1; i < 26; i++) this.later.push({ t: i * 0.055, f: () => this.bloom(0, this.endV, i * 24, 0.5) })
+      this.later.push({ t: 2.7, f: () => this.finish() })
+    }, () => this.confetti(0, this.endV, 400))
+  }
+  /** The crown bursts into every shape and colour the swarm can take. */
+  private confetti(u: number, v: number, z: number) {
+    for (let i = 0; i < 90; i++) {
+      const x = this.tex[KINDS[i % KINDS.length]], s = this.pool.pop() ?? new Sprite()
+      s.texture = x.t; s.anchor.set(0.5); s.visible = true; s.alpha = 1; s.scale.set(0.7 + Math.random() * 0.9)
+      if (!s.parent) this.things.addChild(s)
+      const a = i * GOLDEN, q = 210 * Math.sqrt((i + 0.5) / 90) * (this.calm ? 0.6 : 1)
+      this.chunks.push({ s, u, v: v - 30, z, du: Math.cos(a) * q, dv: Math.sin(a) * q * 0.45, dz: 130 + Math.sin(a) * q * 0.7, spin: (Math.random() - 0.5) * 10, life: 1.5 + Math.random() * 0.7 })
+    }
   }
   private finish() {
     this.onDone({ won: this.won, n: this.n, steps: this.steps, smashed: this.smashed, cleared: this.tiles.filter(t => t.bloom).length, hits: Math.min(this.hits, this.total), total: this.total })
@@ -547,15 +575,18 @@ export class Game {
   }
   private moveSeeds(dt: number) {
     const N = this.seeds.length, spread = Math.min(9, 96 / Math.sqrt(N || 1))
-    const siege = this.phase === 'mono', flying = this.phase === 'fly'
+    const siege = this.phase === 'mono' || this.mono.breathing, flying = this.phase === 'fly'
+    if (this.mono.breathing) this.monoT += dt // the storm keeps turning while the Monolith holds its breath
     for (const q of this.seeds) {
       // Sunflower spacing: each seed sits one golden angle on from the last.
       const r = spread * Math.sqrt(q.k + 0.5) * (flying ? 0.62 : 1), a = q.k * GOLDEN + this.time * 0.35
       let tu = this.u + Math.cos(a) * r, tv = this.v + Math.sin(a) * r * 0.62
       let tz = this.z + 5 + Math.abs(Math.sin(this.time * 7 + q.k * 1.7)) * 7
-      if (siege && this.monoT > 0.35) {
-        const c = (this.monoT * 1.5 + q.k * 0.618) % 1
-        tu = tu * (1 - c) + Math.sin(q.k) * 34 * c; tv = tv * (1 - c) + (this.endV - 34) * c; tz += Math.sin(c * Math.PI) * 90 + c * 60
+      if (siege) {
+        // The swarm becomes a storm: three arms wind up around the Monolith, dipping in to strike it.
+        const c = clamp((this.monoT - 0.1) * 2.2, 0, 1), h = (q.k * 0.618 + this.monoT * 0.34) % 1, w = ((q.k % 3) * 2 * Math.PI) / 3 + h * 4.6 + this.monoT * 4.4 + Math.sin(q.k * 7) * 0.3
+        const R = (128 - h * 46) * (0.82 + 0.26 * Math.sin(this.monoT * 9 + q.k * 1.9)) * (this.mono.breathing ? 1.25 : 1)
+        tu += (Math.cos(w) * R - tu) * c; tv += (this.endV + Math.sin(w) * R * 0.5 - 6 - tv) * c; tz += (14 + h * 290 - tz) * c
       }
       const e = 1 - Math.exp(-(siege ? 16 : flying ? 20 - (q.k % 9) : 13 - (q.k % 6)) * dt)
       q.u += (tu - q.u) * e; q.v += (tv - q.v) * e; q.z += (tz - q.z) * e
@@ -580,13 +611,14 @@ export class Game {
     const { width, height } = this.app.screen
     this.paintSea()
     let fit = Math.min(width / 372, height / 620, 1.7)
+    if (this.phase === 'mono' || this.phase === 'done') fit *= 0.86 // room for the crown to rise
     if (this.phase === 'curve') fit = Math.min(fit, Math.max(0.5, (height - PANEL - 90) / (FIELD_LENGTH * X_UNIT + 50)))
     this.scale = this.phase === 'idle' ? fit : this.scale + (fit - this.scale) * 0.09
     const h = height / this.scale
     let want = this.v + h * 0.2, k = 0.12
     if (this.phase === 'curve') { want = this.stageV[this.si] + (FIELD_LENGTH * X_UNIT) / 2 - (PANEL / 2 - 34) / this.scale; k = 0.09 }
     if (this.phase === 'fly') { want = this.v + h * 0.12 }
-    if (this.phase === 'mono' || (this.phase === 'done')) { want = this.endV + 45; k = 0.05 }
+    if (this.phase === 'mono' || (this.phase === 'done')) { want = this.endV + 125; k = 0.07 }
     if (this.phase === 'idle') this.cam = want
     this.cam += (want - this.cam) * k
     this.world.scale.set(this.scale)
@@ -597,10 +629,10 @@ export class Game {
     for (const o of this.objs) if (o.alive) o.s.visible = o.v > lo && o.v < hi
     for (const p of this.plants) p.s.visible = -p.s.y > lo && -p.s.y < hi
     this.badge.visible = this.phase === 'run' || this.phase === 'fly' || this.phase === 'idle' || this.phase === 'curve'
-    this.shade!.position.set(this.u, -this.v); this.shade!.scale.set((this.radius + 12) / 46); this.shade!.visible = this.phase !== 'mono'
+    this.shade!.position.set(this.u, -this.v); this.shade!.scale.set((this.radius + 12) / 46); { const off = this.phase === 'mono' || this.mono.breathing; this.shade!.alpha = off ? 0 : Math.min(1, this.shade!.alpha + 0.04) }
     if (this.mentor) {
       this.mentor.position.set(clamp(this.u + this.radius + 34, -HALF, HALF), -this.v - 46 - this.z - Math.sin(this.time * 2.2) * 5)
-      this.mentor.zIndex = -this.v + 2; this.mentor.visible = this.phase !== 'mono'; this.mentor.alpha = this.undone ? 0.45 : 1
+      this.mentor.zIndex = -this.v + 2; this.mentor.visible = this.phase !== 'mono' && !this.mono.breathing; this.mentor.alpha = this.undone ? 0.45 : 1
     }
     this.badge.text = fmt(this.n)
     this.badge.position.set(clamp(this.u, -120, 120), -this.v - this.z + this.radius * 0.7 + 30)
