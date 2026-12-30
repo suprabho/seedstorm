@@ -4,6 +4,7 @@ import { STONE, STONES, polyhedron, ringedMentor, stoneHeight, swarmKind, type R
 import { glassSprite, pool, sea } from './kit/iso-glass.js'
 import { PAL, chunk, cone, flower, gate, iceWall, tile, tree, type Thing } from './kit/iso-kit.js'
 import { CURVES, EDGE, FIELD_LENGTH, apply, barrierLabel, barrierSum, endOf, fmt, gateSum, halfWidth, launchFrom, makeField, reachOf, rng, share, startAt, stepLabel, touches, wave, type Barrier, type Curve, type Field, type Road, type Stage, type Step } from './math'
+import { judge, type Verdict } from './practice'
 import { Monolith, bakeMonolith } from './monolith'
 import { sfx } from './sound'
 
@@ -26,6 +27,7 @@ export type Hud = {
   n: number; progress: number; smashed: number; chain: number
   sum?: { text: string; id: number; up: boolean }
   curve: Curve; from: number; undo: boolean
+  verdict?: Verdict // practice only: whether the last choice was right
 }
 export type Region = 'coast' | 'stepwell' | 'night'
 export type Trip = { region?: Region; mentor?: boolean; petals?: boolean }
@@ -193,7 +195,7 @@ export class Game {
     this.road = road; this.random = rng(road.seed + 11); this.patch = Math.floor(this.random() * this.dim.rocks.length)
     this.si = 0; this.u = this.wantU = 0; this.v = 0; this.z = 0; this.cam = 0; this.camLift = 0
     this.n = road.start; this.steps = []; this.smashed = 0; this.chain = 0; this.hits = 0; this.total = 0; this.freeze = this.shake = this.linger = 0
-    this.won = false; this.sum = undefined; this.keys.clear(); this.drag = null
+    this.won = false; this.sum = undefined; this.verdict = undefined; this.hold = 0; this.marks = []; this.keys.clear(); this.drag = null
 
     let v = 460
     this.stageV = road.stages.map((s, i) => {
@@ -229,6 +231,7 @@ export class Game {
   undo() {
     const q = this.undoable
     if (!q || this.phase !== 'run') return
+    this.release(); this.verdict = undefined
     this.undone = true; this.undoable = undefined; this.steps.pop()
     const c = 1 - q.choice, before = q.before, after = apply(q.stage, c, before)
     this.n = after; this.steps.push({ label: q.stage.options[c].label, before, after, type: 'gate' })
@@ -423,8 +426,8 @@ export class Game {
     for (const o of this.objs) if (o.kind === 'field' && o.stage === this.si && o.alive) (o.s as Sprite).tint = this.inPath(o) ? 0xffdc7a : 0xffffff
   }
   private inPath(o: Thing2) { return touches(this.curve, { x: (o.v - this.stageV[this.si]) / X_UNIT, y: o.u / Y_UNIT }, reachOf(this.n)) }
-  private trace(g: Graphics, v0: number) {
-    for (let x = 0, end = endOf(this.curve); x <= end + 0.01; x += 0.1) { const p = [wave(this.curve, x) * Y_UNIT, -(v0 + x * X_UNIT)] as const; if (x === 0) g.moveTo(...p); else g.lineTo(...p) }
+  private trace(g: Graphics, v0: number, curve = this.curve) {
+    for (let x = 0, end = endOf(curve); x <= end + 0.01; x += 0.1) { const p = [wave(curve, x) * Y_UNIT, -(v0 + x * X_UNIT)] as const; if (x === 0) g.moveTo(...p); else g.lineTo(...p) }
     return g
   }
   /** On the way in, shows the y axis and the point on it the troop would launch from. */
@@ -454,8 +457,18 @@ export class Game {
   }
   launch() {
     const f = this.field
-    if (this.phase !== 'curve' || !f) return
+    if (this.phase !== 'curve' || !f || this.hold > 0) return
     this.hits = f.stones.filter(p => touches(this.curve, p, reachOf(this.n))).length; this.total = f.total
+    if (this.road.practice) {
+      // Before the troop sets off, show the path that would have hit the most.
+      const ok = this.hits >= f.total, says = (k: Curve) => `${CURVES[k.kind].text(k)} hits ${f.stones.filter(p => touches(k, p, reachOf(this.n))).length}`
+      this.rule({ ok, title: ok ? 'Right on target' : `You hit ${this.hits} of ${f.total}`, rows: [{ text: says(this.curve), right: ok, mine: true }, ...(ok ? [] : [{ text: says(f.answer), right: true, mine: false }])] }, () => this.fire())
+      if (!ok) this.trace(this.line, this.stageV[this.si], f.answer).stroke({ color: RIGHT, width: 7, cap: 'round', join: 'round' })
+      return
+    }
+    this.fire()
+  }
+  private fire() {
     this.phase = 'fly'; this.flyX = Math.min(0, (this.v - this.stageV[this.si]) / X_UNIT); this.world.setChildIndex(this.line, 2); this.hud()
   }
 
@@ -470,6 +483,7 @@ export class Game {
     if (this.chainT > 0 && (this.chainT -= dt) <= 0) { this.chain = 0; this.hud() }
     for (let i = this.later.length - 1; i >= 0; i--) if ((this.later[i].t -= dt) <= 0) this.later.splice(i, 1)[0].f()
 
+    if (this.hold > 0 && (this.hold -= dt) <= 0) this.release()
     if (this.phase === 'run') this.run(dt)
     else if (this.phase === 'curve') { const e = 1 - Math.exp(-7 * dt); this.wantU = this.from * Y_UNIT; this.u += (this.wantU - this.u) * e; this.v += (this.stageV[this.si] - 8 - this.v) * e }
     else if (this.phase === 'fly') this.fly(dt)
@@ -490,6 +504,7 @@ export class Game {
     const k = this.keys, push = (k.has('arrowright') || k.has('d') ? 1 : 0) - (k.has('arrowleft') || k.has('a') ? 1 : 0)
     if (push) this.wantU = clamp(this.wantU + push * 330 * dt, -HALF + 26, HALF - 26)
     this.u += (this.wantU - this.u) * (1 - Math.exp(-14 * dt))
+    if (this.hold > 0) return // the troop waits while the answer is shown
     const s = this.road.stages[this.si], at = s ? this.stageV[this.si] : this.endV - (this.road.practice ? 60 : 150)
     const near = s && s.type !== 'curve' && at - this.v < 300 // time to do the sum
     this.v += (near ? 98 : 178) * dt
@@ -502,6 +517,29 @@ export class Game {
       else this.choose(s, s.type === 'gate' ? (this.u < 0 ? 0 : 1) : this.u < -53 ? 0 : this.u > 53 ? 2 : 1)
     }
   }
+  private hold = 0
+  private verdict?: Verdict
+  private marks: Container[] = []
+  private onward?: () => void
+  /** Practice only: stops for a moment to show what was right, for longer after a mistake, and then goes on. */
+  private rule(v: Verdict, then: () => void) {
+    this.verdict = v; this.hold = (v.ok ? 1 : 2.6) + (v.note ? 1.2 : 0); this.onward = then
+    sfx.gate(v.ok); this.hud()
+    this.later.push({ t: this.hold + 1, f: () => { if (this.verdict === v) { this.verdict = undefined; this.hud() } } })
+  }
+  private release() {
+    const go = this.onward
+    this.hold = 0; this.onward = undefined
+    for (const m of this.marks) m.destroy()
+    this.marks = []; go?.()
+  }
+  /** A tick or a cross over an option. */
+  private stamp(u: number, y: number, right: boolean) {
+    const g = new Graphics().circle(0, 0, 21).fill(PAL.white).circle(0, 0, 17.5).fill(right ? RIGHT : WRONG)
+    if (right) g.moveTo(-8, 0).lineTo(-2, 6.5).lineTo(8.5, -6); else g.moveTo(-6.5, -6.5).lineTo(6.5, 6.5).moveTo(6.5, -6.5).lineTo(-6.5, 6.5)
+    g.stroke({ color: PAL.white, width: 4.5, cap: 'round', join: 'round' }).position.set(u, y)
+    this.over.addChild(g); this.marks.push(g)
+  }
   private step(s: Stage, c: number, sh = 1) {
     const before = this.n, after = apply(s, c, before, sh)
     this.n = after; this.steps.push({ label: stepLabel(s, c), before, after, type: s.type })
@@ -510,20 +548,32 @@ export class Game {
   }
   private choose(s: Exclude<Stage, { type: 'curve' }>, c: number) {
     const mine = this.objs.filter(o => o.alive && o.stage === this.si && (o.kind === 'gate' || o.kind === 'wall'))
-    const [before, after] = this.step(s, c)
+    const verdict = this.road.practice ? judge(this.road, this.si, this.n, c) : undefined, [before, after] = this.step(s, c)
+    const clear = () => {
+      for (const o of mine) {
+        if (s.type === 'gate') this.vanish(o.s, o.choice === c ? 1.35 : 0.8)
+        else if (o.choice !== c) this.later.push({ t: 0.16 + Math.abs(o.choice! - c) * 0.1, f: () => this.smash(o, true) })
+      }
+    }
+    if (verdict) {
+      for (const o of mine) {
+        const right = verdict.rows[o.choice!].right
+        this.stamp(o.u, -o.v - (s.type === 'gate' ? 118 : 128), right)
+        if (!right) o.s.alpha = 0.55
+      }
+      this.rule(verdict, clear)
+    }
     if (s.type === 'gate') {
       this.sum!.text = gateSum(s.options[c], before)
       this.undoable = this.trip.mentor && !this.undone ? { before, stage: s, choice: c } : undefined
-      sfx.gate(after >= before)
-      for (const o of mine) { o.alive = false; if (o.choice === c) this.vanish(o.s, 1.35); else this.vanish(o.s, 0.8) }
+      if (!verdict) sfx.gate(after >= before)
+      for (const o of mine) o.alive = false
       this.bloom(this.u, this.v, 60)
     } else {
       this.sum!.text = barrierSum(s.options[c], before); this.undoable = undefined
-      for (const o of mine) {
-        if (o.choice === c) this.smash(o, true)
-        else this.later.push({ t: 0.16 + Math.abs(o.choice! - c) * 0.1, f: () => this.smash(o, true) })
-      }
+      for (const o of mine) if (o.choice === c) this.smash(o, true)
     }
+    if (!verdict) clear()
     this.si++; this.syncSeeds(); this.hud()
   }
   private vanish(s: Container, to: number) {
@@ -547,7 +597,7 @@ export class Game {
       const f = this.field!, sh = share(f, this.curve, reachOf(this.n)), hit = this.hits < f.total ? `${this.hits} of ${f.total}` : `${this.hits} stones`
       const [before, after] = this.step(s, 0, sh)
       this.sum!.text = `${hit} hit: ${fmt(before)} × ${fmt(1 + sh)} ${Math.abs(before * (1 + sh) - after) < 1e-6 ? '=' : '≈'} ${fmt(after)}`
-      sfx.gate(true)
+      this.verdict = undefined; sfx.gate(true)
       this.line.clear(); this.band.clear(); this.field = undefined; this.z = 0
       // What the curve missed crumbles once the swarm is through, so the way ahead is clear.
       for (const o of this.objs) if (o.alive && o.kind === 'field' && o.stage === this.si) { (o.s as Sprite).tint = 0xffffff }
@@ -762,7 +812,7 @@ export class Game {
     this.world.pivot.set(this.jx, this.jy)
   }
   private hud() {
-    this.onHud({ phase: this.phase, n: this.n, progress: clamp(this.v / this.endV, 0, 1), smashed: this.smashed, chain: this.chain, sum: this.sum, curve: this.curve, from: this.from, undo: !!this.undoable })
+    this.onHud({ phase: this.phase, n: this.n, progress: clamp(this.v / this.endV, 0, 1), smashed: this.smashed, chain: this.chain, sum: this.sum, curve: this.curve, from: this.from, undo: !!this.undoable, verdict: this.verdict })
   }
 }
 
@@ -788,6 +838,7 @@ const roadTint = (u: number, v: number, [R, G, B]: number[]) => {
   const t = 0.5 + 0.5 * Math.sin(u * 0.016 + v * 0.011) * Math.cos(v * 0.0053 - u * 0.009), ch = (a: number, q: number) => Math.round(q * (1 - t * a))
   return (ch(0.09, R) << 16) | (ch(0.09, G) << 8) | ch(0.05, B)
 }
+const RIGHT = '#12A66A', WRONG = '#D62463'
 const KINDS = ['tetra', 'cube', 'octa', 'deca', 'dodeca', 'icosa']
 const RUBBLE: Rock[] = ['sandstone', 'geode', 'pyrite', 'obsidian', 'marble', 'basalt']
 const FIELD: Rock = 'marble' // pale, so the highlight on stones the curve will hit shows clearly
