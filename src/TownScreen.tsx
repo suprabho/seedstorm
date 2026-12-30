@@ -1,8 +1,9 @@
-import { GearSix, Lamp, MapTrifold, Path, Plant, Play, Question } from '@phosphor-icons/react'
+import { GearSix, Lamp, MapTrifold, Plant, Play, Question } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
 import type { Region } from './engine'
 import { sea } from './kit/iso-glass.js'
 import { PLOT, Plot } from './Plot'
+import { StepsMenu } from './Steps'
 import { FACTS_NEEDED, NEED, freeLand, isBuilt, type PlotId, type Save } from './save'
 import { BUILDINGS, WONDERS, type BuildingId, type WonderId } from './town'
 import { Big, Dots, Plain, Round, Sheet, fmt } from './ui'
@@ -17,8 +18,8 @@ export const partOf = (s: Save, id: PlotId) => isBuilt(s, id) ? 1 : isWonder(id)
 export const REGION_NAMES: Record<Region, string> = { coast: 'Coast', stepwell: 'Dusk', night: 'Night' }
 export const regionsOf = (s: Save): Region[] => ['coast', ...(isBuilt(s, 'stepwell') ? ['stepwell' as const] : []), ...(isBuilt(s, 'planetarium') ? ['night' as const] : [])]
 
-type Props = { save: Save; fresh: PlotId | null; region: Region; setRegion: (r: Region) => void; run: () => void; study: (id: PlotId) => void; settings: () => void; map: () => void; ready: boolean }
-export function Town({ save, fresh, region, setRegion, run, study, settings, map, ready }: Props) {
+type Props = { save: Save; fresh: PlotId | null; region: Region; setRegion: (r: Region) => void; run: () => void; practise: (id: string) => void; study: (id: PlotId) => void; settings: () => void; map: () => void; ready: boolean }
+export function Town({ save, fresh, region, setRegion, run, practise, study, settings, map, ready }: Props) {
   const [open, setOpen] = useState<PlotId | null>(null)
   const back = useRef<HTMLCanvasElement>(null), list = useRef<HTMLDivElement>(null)
   useEffect(() => { const c = back.current!; c.width = 215; c.height = 450; sea(c.getContext('2d')!, 215, 450) }, [])
@@ -27,7 +28,7 @@ export function Town({ save, fresh, region, setRegion, run, study, settings, map
   return (
     <div className="absolute inset-0 z-10 overflow-hidden">
       <canvas ref={back} aria-hidden className="absolute inset-0 size-full" />
-      <div ref={list} className="absolute inset-0 isolate overflow-x-hidden overflow-y-auto pt-[max(.75rem,var(--sat))] pb-[calc(11rem+var(--sab))]">
+      <div ref={list} className="absolute inset-0 isolate overflow-x-hidden overflow-y-auto pt-[max(.75rem,var(--sat))] pb-[calc(18rem+var(--sab))]">
         <div className="relative mx-auto w-[360px]" style={{ height: PLOTS.length * 122 + 118 }}>
           {PLOTS.map((p, i) => {
             const left = i % 2, built = isBuilt(save, p.id), begun = save.claimed.includes(p.id), dim = isDim(save, p.id), can = begun || free >= p.land
@@ -46,7 +47,7 @@ export function Town({ save, fresh, region, setRegion, run, study, settings, map
         </div>
       </div>
       <header className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-3 p-3 pt-[max(.75rem,var(--sat))]">
-        <p className="flex h-11 items-center gap-2 rounded-full pill px-4 text-xl font-bold"><Plant weight="fill" className="text-seed" /> {fmt(free)} land</p>
+        <p className="flex h-11 items-center gap-2 rounded-full pill px-4 text-xl font-bold whitespace-nowrap"><Plant weight="fill" className="text-seed" /> {fmt(free)} land</p>
         <span className="flex-1" />
         <button onClick={map} className="pointer-events-auto flex h-11 cursor-pointer items-center gap-2 rounded-full pill px-4 text-xl font-bold"><MapTrifold weight="fill" className="text-seed" /> Map</button>
         <Round label="Settings" onClick={settings}><GearSix weight="fill" /></Round>
@@ -58,7 +59,7 @@ export function Town({ save, fresh, region, setRegion, run, study, settings, map
           </div>
         )}
         {next && regions.length < 2 && <p className="text-center text-lg leading-snug">{save.claimed.includes(next.id) ? `The ${next.name} is waiting for you.` : `You have enough land for the ${next.name}.`}</p>}
-        <Big className="!mt-3" onClick={run} disabled={!ready}><Path weight="bold" /> {ready ? 'Run the road' : 'Loading'}</Big>
+        <StepsMenu save={save} region={regions.includes(region) ? region : 'coast'} practise={practise} full={run} ready={ready} />
       </footer>
       {open && <Detail id={open} save={save} close={() => setOpen(null)} study={() => { const id = open; setOpen(null); study(id) }} />}
     </div>

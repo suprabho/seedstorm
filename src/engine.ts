@@ -15,7 +15,7 @@ const DPR = (globalThis.devicePixelRatio || 1) > 1.5 ? 3 : 2 // shapes are paint
 const GOLDEN = Math.PI * (3 - Math.sqrt(5))
 
 type Tex = { t: Texture; ax: number; ay: number }
-type Thing2 = { v: number; u: number; r: number; s: Container; kind: 'rubble' | 'field' | 'wall' | 'gate' | 'mono'; alive: boolean; size: number; rock?: Rock; stage?: number; choice?: number }
+type Thing2 = { v: number; u: number; r: number; s: Container; kind: 'rubble' | 'field' | 'wall' | 'gate' | 'mono' | 'goal'; alive: boolean; size: number; rock?: Rock; stage?: number; choice?: number }
 type Chunk = { s: Sprite; u: number; v: number; z: number; du: number; dv: number; dz: number; spin: number; life: number }
 type Seed = { s: Sprite; u: number; v: number; z: number; k: number }
 type Plant = { s: Sprite; age: number }
@@ -29,7 +29,7 @@ export type Hud = {
 }
 export type Region = 'coast' | 'stepwell' | 'night'
 export type Trip = { region?: Region; mentor?: boolean; petals?: boolean }
-export type Result = { won: boolean; n: number; steps: Step[]; smashed: number; cleared: number; hits: number; total: number }
+export type Result = { won: boolean; n: number; steps: Step[]; smashed: number; cleared: number; hits: number; total: number; practice?: string }
 
 export class Game {
   app = new Application()
@@ -321,6 +321,7 @@ export class Game {
     }
     sfx.rumble()
   }
+  private goalPlate?: Container
   private addMonolith() {
     const v = this.endV
     this.mono = new Monolith({
@@ -333,6 +334,15 @@ export class Game {
       shake: n => { this.shake = Math.max(this.shake, n) },
       sound: sfx, calm: this.calm,
     }, fmt(this.road.monolith))
+    if (this.road.practice) { // a practice road ends at one big stone instead
+      this.mono.box.visible = false; this.things.addChild(this.mono.box)
+      const rock = this.dim.rocks[this.dim.rocks.length - 1], s = this.sprite(`wall-${rock}`, 0, v), plate = this.label(fmt(this.road.monolith), 30, PAL.white), w = plate.width + 24, h = plate.height + 6
+      s.scale.set(1.8)
+      this.goalPlate = new Container({ children: [new Graphics().roundRect(-w / 2, -h / 2, w, h, 11).fill(PAL.ink), plate] })
+      this.goalPlate.position.set(0, -v - stoneHeight[rock] * 1.2247 * 45 - 22); this.over.addChild(this.goalPlate)
+      this.put({ u: 0, v, r: 0, s, kind: 'goal', size: 4, rock })
+      return
+    }
     this.mono.box.position.set(0, -v)
     this.mono.plate.position.set(0, -v - 176); this.over.addChild(this.mono.plate) // over the swarm, so the count stays readable
     this.put({ u: 0, v, r: 0, s: this.mono.box, kind: 'mono', size: 3 })
@@ -431,13 +441,14 @@ export class Game {
     const k = this.keys, push = (k.has('arrowright') || k.has('d') ? 1 : 0) - (k.has('arrowleft') || k.has('a') ? 1 : 0)
     if (push) this.wantU = clamp(this.wantU + push * 330 * dt, -HALF + 26, HALF - 26)
     this.u += (this.wantU - this.u) * (1 - Math.exp(-14 * dt))
-    const s = this.road.stages[this.si], at = s ? this.stageV[this.si] : this.endV - 150
+    const s = this.road.stages[this.si], at = s ? this.stageV[this.si] : this.endV - (this.road.practice ? 60 : 150)
     const near = s && s.type !== 'curve' && at - this.v < 300 // time to do the sum
     this.v += (near ? 98 : 178) * dt
     this.smashNear()
     if (s?.type === 'curve') this.approach(at)
     if (this.v >= at - (s?.type === 'curve' ? 70 : s?.type === 'wall' ? 26 : 0)) {
-      if (!s) { this.phase = 'mono'; this.monoT = 0; this.monoLeft = this.road.monolith; this.hud() }
+      if (!s && this.road.practice) this.meetGoal()
+      else if (!s) { this.phase = 'mono'; this.monoT = 0; this.monoLeft = this.road.monolith; this.hud() }
       else if (s.type === 'curve') this.arrive(s)
       else this.choose(s, s.type === 'gate' ? (this.u < 0 ? 0 : 1) : this.u < -53 ? 0 : this.u > 53 ? 2 : 1)
     }
@@ -494,6 +505,16 @@ export class Game {
       this.si++; this.phase = 'run'; this.wantU = clamp(this.u, -HALF + 26, HALF - 26); this.syncSeeds(); this.hud()
     }
   }
+  /** The end of a practice road: the stone breaks if the swarm is big enough. */
+  private meetGoal() {
+    const o = this.objs.find(q => q.kind === 'goal')!
+    this.phase = 'done'; this.won = this.n >= this.road.monolith; this.wantU = 0
+    if (this.won) {
+      this.smash(o, true); this.goalPlate!.visible = false; sfx.shine()
+      for (let i = 1; i < 9; i++) this.later.push({ t: i * 0.055, f: () => this.bloom(0, this.endV, i * 24, 0.4) })
+    } else { this.shake = 9; sfx.hold(); this.burst(0, this.endV - 20, 30, 6, 0.6, o.rock) }
+    this.hud(); this.later.push({ t: this.won ? 1.5 : 1, f: () => this.finish() })
+  }
   private siege(dt: number) {
     this.monoT += dt
     const m = this.road.monolith, dur = 2.1, p = clamp((this.monoT - 0.35) / dur, 0, 1)
@@ -528,7 +549,7 @@ export class Game {
     }
   }
   private finish() {
-    this.onDone({ won: this.won, n: this.n, steps: this.steps, smashed: this.smashed, cleared: this.tiles.filter(t => t.bloom).length, hits: Math.min(this.hits, this.total), total: this.total })
+    this.onDone({ won: this.won, n: this.n, steps: this.steps, smashed: this.smashed, cleared: this.tiles.filter(t => t.bloom).length, hits: Math.min(this.hits, this.total), total: this.total, practice: this.road.practice })
   }
 
   // ---------- smashing ----------

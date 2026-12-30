@@ -7,8 +7,9 @@ export const rng = (seed: number): Rng => () => {
   t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296
 }
-const pick = <T,>(r: Rng, a: readonly T[]): T => a[Math.floor(r() * a.length)]
-const between = (r: Rng, lo: number, hi: number) => lo + r() * (hi - lo)
+export const pick = <T,>(r: Rng, a: readonly T[]): T => a[Math.floor(r() * a.length)]
+export const shuffle = <T,>(r: Rng, a: T[]): T[] => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]] } return a }
+export const between = (r: Rng, lo: number, hi: number) => lo + r() * (hi - lo)
 
 /** A count can be a decimal, zero or negative. It keeps two decimal places, or none from 1,000 up, so it stays readable. */
 export const tidy = (x: number) => {
@@ -48,7 +49,7 @@ export type Stage =
   | { type: 'wall'; options: [Barrier, Barrier, Barrier] }
   | { type: 'curve'; kind: CurveKind; seed: number } // its stones are laid when the troop arrives, from where it stands
 export type Step = { label: string; before: number; after: number; type: Stage['type'] }
-export type Road = { seed: number; start: number; stages: Stage[]; monolith: number; best: Step[]; bestCount: number }
+export type Road = { seed: number; start: number; stages: Stage[]; monolith: number; best: Step[]; bestCount: number; practice?: string } // a practice road ends at one stone, and `monolith` is what that takes
 
 export const isPrime = (n: number) => { if (n < 2 || !Number.isInteger(n)) return false; for (let i = 2; i * i <= n; i++) if (n % i === 0) return false; return true }
 const TIMES = ['', 'once', 'twice', '3 times']
@@ -229,7 +230,7 @@ const TIERS = [
 /** What the road can use. Buildings in the town add to it. */
 export type Kit = { gates: string[]; stones: Barrier['kind'][]; curves: CurveKind[]; fresh?: string[] }
 export const BASE: Kit = { gates: ['add', 'times', 'timesAdd', 'addTimes', 'less'], stones: ['basalt', 'marble', 'geode'], curves: ['line', 'parabola'] }
-const makePair = (r: Rng, kit: Kit, tier: number, n: number, most: number): [Gate, Gate] => {
+export const makePair = (r: Rng, kit: Kit, tier: number, n: number, most: number): [Gate, Gate] => {
   let last: [Gate, Gate] | undefined
   const open = TIERS[tier].filter(k => kit.gates.includes(k)), kinds = open.length > 1 ? open : kit.gates
   // Lean towards what was learned most recently, so a new building shows up on the very next road.
@@ -253,7 +254,7 @@ const divisors = (reach: number[]) => {
   const all = [3, 4, 5, 6, 7, 8, 9, 11, 12], free = all.filter(d => { const k = reach.filter(n => Number.isInteger(n) && n % d === 0).length; return k > 0 && k < reach.length * 0.6 })
   return free.length ? free : all
 }
-const makeStone = (r: Rng, kind: Barrier['kind'], n: number, reach: number[]): Barrier => {
+export const makeStone = (r: Rng, kind: Barrier['kind'], n: number, reach: number[]): Barrier => {
   switch (kind) {
     case 'basalt': return { kind, cost: amount(r, n * between(r, 0.2, 0.4)) }
     case 'sandstone': { const hits = pick(r, [2, 3]); return { kind, hits, percent: pick(r, hits === 2 ? [10, 15, 20] : [10, 15]) } }

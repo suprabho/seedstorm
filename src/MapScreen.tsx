@@ -7,6 +7,7 @@ import { STONES } from './kit/iso-stones.js'
 import { MAP, OPENED_BY, REGIONS, REGION_SPOTS, SPOTS, TILE, ground, isOpen, nextGoal, type Spot } from './map'
 import { DPR, building, drawBuilding, made, washed } from './Plot'
 import { freeLand, isBuilt, type PlotId, type Save } from './save'
+import { StepsMenu } from './Steps'
 import { Detail, REGION_NAMES, isDim, nameOf, partOf } from './TownScreen'
 import { BUILDINGS, WONDERS } from './town'
 import { Big, Plain, Sheet, fmt } from './ui'
@@ -68,9 +69,9 @@ function paintMap(k: CanvasRenderingContext2D, save: Save, dpr: number) {
   draws.sort((p, q) => p[0] - q[0]).forEach(d => d[1]())
 }
 
-type Props = { save: Save; ready: boolean; close: () => void; run: (r: Region) => void; study: (id: PlotId) => void }
+type Props = { save: Save; ready: boolean; close: () => void; run: (r: Region) => void; practise: (id: string, at: Region) => void; study: (id: PlotId) => void }
 /** Everything in one place: the town, the Wonders, the regions, and what is still locked. */
-export function WorldMap({ save, ready, close, run, study }: Props) {
+export function WorldMap({ save, ready, close, run, practise, study }: Props) {
   const back = useRef<HTMLCanvasElement>(null), world = useRef<HTMLCanvasElement>(null), frame = useRef<HTMLDivElement>(null)
   const [scale, setScale] = useState(1)
   const [open, setOpen] = useState<PlotId | null>(null), [road, setRoad] = useState<Region | null>(null)
@@ -128,18 +129,18 @@ export function WorldMap({ save, ready, close, run, study }: Props) {
           : <p className="mt-2 flex min-h-12 items-center justify-center text-lg font-semibold">Everything is built.</p>}
       </footer>
       {open && <Detail id={open} save={save} close={() => setOpen(null)} study={() => { const id = open; setOpen(null); study(id) }} />}
-      {road && <RegionSheet region={road} save={save} ready={ready} close={() => setRoad(null)} run={() => run(road)} see={id => { setRoad(null); setOpen(id) }} />}
+      {road && <RegionSheet region={road} save={save} ready={ready} close={() => setRoad(null)} run={() => run(road)} practise={id => practise(id, road)} see={id => { setRoad(null); setOpen(id) }} />}
     </div>
   )
 }
 
-function RegionSheet({ region, save, ready, close, run, see }: { region: Region; save: Save; ready: boolean; close: () => void; run: () => void; see: (id: PlotId) => void }) {
+function RegionSheet({ region, save, ready, close, run, practise, see }: { region: Region; save: Save; ready: boolean; close: () => void; run: () => void; practise: (id: string) => void; see: (id: PlotId) => void }) {
   const by = OPENED_BY[region]
   return (
     <Sheet title={REGION_NAMES[region]} close={close}>
       <p className="mt-2 text-xl text-[#d6d2f4]">{LAND[region].about}</p>
       {isOpen(save, region)
-        ? <Big onClick={run} disabled={!ready}><Path weight="bold" /> {ready ? 'Run this road' : 'Loading'}</Big>
+        ? <StepsMenu save={save} region={region} practise={practise} full={run} ready={ready} />
         : <><p className="mt-3 text-lg leading-snug">Finish the {nameOf(by!)} to open this region.</p><Big onClick={() => see(by!)}><Sparkle weight="fill" /> See the {nameOf(by!)}</Big></>}
     </Sheet>
   )

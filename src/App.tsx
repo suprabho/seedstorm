@@ -1,11 +1,13 @@
 import { ArrowClockwise, ArrowCounterClockwise, ArrowRight, Buildings, House, PaperPlaneTilt, Pause, Play, Shuffle, SpeakerHigh, SpeakerSlash } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
 import { Game, type Hud, type Region, type Result } from './engine'
-import { CURVES, halfWidth, launchFrom, freshRoad, type Barrier, type Curve, type Kit, type Road, type Step } from './math'
+import { CURVES, halfWidth, launchFrom, type Barrier, type Curve, type Kit, type Road, type Step } from './math'
 import { WorldMap } from './MapScreen'
 import { Quiz, Sliders } from './Quiz'
-import { clean, empty, freeLand, fromBackup, isBuilt, toBackup, useSave, type PlotId, type Save } from './save'
+import { PRACTICE, fullRoad, makePractice, nextStep, practiceOf } from './practice'
+import { clean, empty, freeLand, fromBackup, isBuilt, played, toBackup, useSave, type PlotId, type Save } from './save'
 import { setMuted, sfx, wake } from './sound'
+import { Lesson, StepsMenu } from './Steps'
 import { Town, nameOf, regionsOf } from './TownScreen'
 import { BUILDINGS, WONDERS, kitFor } from './town'
 import { Big, Plain, Round, Sheet, fmt } from './ui'
@@ -31,13 +33,13 @@ export function App() {
   const host = useRef<HTMLDivElement>(null), game = useRef<Game | null>(null)
   const { save, update, put, place } = useSave()
   const latest = useRef(save); latest.current = save
-  const [view, setView] = useState<'town' | 'road'>(() => (save.runs || save.claimed.length ? 'town' : 'road'))
+  const [view, setView] = useState<'town' | 'road'>(() => (played(save) ? 'town' : 'road'))
   const touched = useRef(false)
   const [plot, setPlot] = useState<PlotId | null>(null)
   const [map, setMap] = useState(false)
   const [fresh, setFresh] = useState<PlotId | null>(null)
   const [region, setRegion] = useState<Region>('coast')
-  const [road, setRoad] = useState<Road>(() => freshRoad(newSeed, kitOf(save)))
+  const [road, setRoad] = useState<Road>(() => played(save) ? fullRoad('coast', newSeed, kitOf(save)) : makePractice(PRACTICE.coast[0].id, newSeed()))
   const [hud, setHud] = useState<Hud | null>(null)
   const [result, setResult] = useState<Result | null>(null)
   const [paused, setPaused] = useState(false)
@@ -48,7 +50,9 @@ export function App() {
     const g = new Game()
     let gone = false
     g.onHud = setHud
-    g.onDone = r => { setResult(r); update(s => ({ ...s, land: s.land + r.cleared, runs: s.runs + 1, wins: s.wins + (r.won ? 1 : 0) })) }
+    g.onDone = r => { setResult(r); update(s => r.practice
+      ? { ...s, land: s.land + r.cleared, practised: r.won && !s.practised.includes(r.practice) ? [...s.practised, r.practice] : s.practised }
+      : { ...s, land: s.land + r.cleared, runs: s.runs + 1, wins: s.wins + (r.won ? 1 : 0) }) }
     g.init(host.current!).then(() => {
       if (gone) { g.destroy(); return }
       game.current = g; (window as unknown as { seedstorm: Game }).seedstorm = g
@@ -62,15 +66,18 @@ export function App() {
   // The road rests while the town covers it.
   useEffect(() => { game.current?.rest(view === 'town') }, [view, !!hud])
   // If a saved town arrives from the account before anything has been played, open it.
-  useEffect(() => { if (!touched.current && (save.runs || save.claimed.length)) setView('town') }, [save.runs, save.claimed.length])
+  useEffect(() => { if (!touched.current && played(save)) setView('town') }, [save])
 
   const pause = (p: boolean) => { setPaused(p); if (game.current) game.current.paused = p }
-  const begin = (r: Road, at = region) => {
+  const lay = (r: Road, at = region) => {
     touched.current = true; wake(); setRoad(r); setResult(null); setPlot(null); setView('road'); pause(false)
-    const g = game.current!; g.rest(false); g.load(r, tripOf(latest.current, regionsOf(latest.current).includes(at) ? at : 'coast')); g.start()
+    const g = game.current!; g.rest(false); g.load(r, tripOf(latest.current, regionsOf(latest.current).includes(at) ? at : 'coast'))
   }
-  const another = () => begin(freshRoad(newSeed, kitOf(latest.current), road))
-  const runIn = (r: Region) => { setMap(false); setRegion(r); begin(freshRoad(newSeed, kitOf(latest.current), road), r) }
+  const begin = (r: Road, at = region) => { lay(r, at); game.current!.start() }
+  const runIn = (r: Region) => { setMap(false); setRegion(r); begin(fullRoad(r, newSeed, kitOf(latest.current), road.practice ? undefined : road), r) }
+  const another = () => runIn(region)
+  /** Lays out a practice step and shows what it is about. It starts when the player is ready. */
+  const practise = (id: string, at = region) => { setMap(false); setRegion(at); lay(makePractice(id, newSeed()), at) }
   const town = () => { touched.current = true; pause(false); setResult(null); setPlot(null); setView('town') }
   const study = (id: PlotId) => {
     wake(); touched.current = true; setFresh(null); setPlot(id)
@@ -106,18 +113,22 @@ export function App() {
 
       {view === 'road' && phase === 'idle' && !result && (
         <section className="absolute inset-x-0 bottom-0 mx-auto max-w-xl glass rounded-t-3xl px-6 pt-6 pb-[max(2rem,calc(var(--sab)+.5rem))]">
-          <h1 className="text-5xl leading-none font-bold">Seedstorm</h1>
-          <p className="mt-3 text-lg leading-snug">Grow your swarm through the gates, then bring down the Monolith. It takes <b>{fmt(road.monolith)}</b> shapes. You have {road.start}.</p>
-          <ul className="mt-3 space-y-1 text-lg leading-snug">
-            <li>Drag anywhere, or use the arrow keys, to steer.</li>
-            <li>In a gate, <b>n</b> is the number of shapes you have.</li>
-            <li>Stones cost shapes, so break the cheapest. A geode is free if your count divides exactly.</li>
-            <li>Your count can be a decimal or go below zero, where your shapes turn dark. You need to climb back to win.</li>
-            <li>The land you clear is where you build your town.</li>
-          </ul>
+          {road.practice
+            ? <>
+                {!played(save) && <p className="mb-4 text-lg leading-snug"><b className="mb-2 block text-5xl leading-none">Seedstorm</b> Five short steps, then the Monolith. Drag anywhere, or use the arrow keys, to steer.</p>}
+                <p className="text-lg text-[#d6d2f4]">Practice {PRACTICE[region].findIndex(p => p.id === road.practice) + 1} of {PRACTICE[region].length}</p>
+                <h1 className="text-4xl leading-none font-bold">{practiceOf(road.practice)!.name}</h1>
+                <Lesson road={road} />
+                <p className="mt-3 text-lg leading-snug">You have <b>{fmt(road.start)}</b> shapes. The last stone takes <b>{fmt(road.monolith)}</b>.</p>
+              </>
+            : <>
+                <h1 className="text-5xl leading-none font-bold">Seedstorm</h1>
+                <p className="mt-3 text-lg leading-snug">Bring down the Monolith. It takes <b>{fmt(road.monolith)}</b> shapes. You have {fmt(road.start)}.</p>
+              </>}
           {broken
             ? <p className="mt-5 rounded-xl bg-white/15 p-4 text-lg">This browser couldn't start the graphics. Try opening the page in another browser.</p>
             : <Big onClick={() => begin(road)} disabled={!hud}><Play weight="fill" /> {hud ? 'Play' : 'Loading'}</Big>}
+          {played(save) && <Plain onClick={town}><House weight="fill" /> Back to town</Plain>}
         </section>
       )}
 
@@ -129,7 +140,7 @@ export function App() {
             <h2 className="text-4xl font-bold">Paused</h2>
             <Big onClick={() => pause(false)}><Play weight="fill" /> Keep going</Big>
             <Plain onClick={() => begin(road)}><ArrowClockwise weight="bold" /> Restart this road</Plain>
-            {save.runs > 0 && <Plain onClick={town}><House weight="fill" /> Back to town</Plain>}
+            {played(save) && <Plain onClick={town}><House weight="fill" /> Back to town</Plain>}
             <details className="mt-3">
               <summary className="cursor-pointer py-2 text-xl font-bold">What the stones do</summary>
               <ul className="space-y-2 text-lg leading-snug">{kitOf(save).stones.map(k => <li key={k}><b>{RULES[k][0]}</b> {RULES[k][1]}</li>)}</ul>
@@ -138,10 +149,11 @@ export function App() {
         </div>
       )}
 
-      {view === 'road' && result && <Results result={result} road={road} save={save} again={() => begin(road)} fresh={another} town={town} />}
+      {view === 'road' && result?.practice && <Practised result={result} road={road} save={save} region={region} practise={practise} again={() => begin(road)} full={another} town={town} />}
+      {view === 'road' && result && !result.practice && <Results result={result} road={road} save={save} again={() => begin(road)} fresh={another} town={town} />}
 
-      {view === 'town' && !plot && map && <WorldMap save={save} ready={!!hud} close={() => setMap(false)} run={runIn} study={study} />}
-      {view === 'town' && !plot && !map && <Town save={save} fresh={fresh} region={region} setRegion={setRegion} run={another} study={study} settings={() => setSettings(true)} map={() => { setFresh(null); setMap(true) }} ready={!!hud} />}
+      {view === 'town' && !plot && map && <WorldMap save={save} ready={!!hud} close={() => setMap(false)} run={runIn} practise={practise} study={study} />}
+      {view === 'town' && !plot && !map && <Town save={save} fresh={fresh} region={region} setRegion={setRegion} run={another} practise={practise} study={study} settings={() => setSettings(true)} map={() => { setFresh(null); setMap(true) }} ready={!!hud} />}
       {view === 'town' && plot && <Quiz key={plot} id={plot} save={save} update={update} leave={() => setPlot(null)} run={another} raised={id => { setMap(false); setFresh(id) }} />}
       {settings && <Settings save={save} place={place} mute={mute} put={put} close={() => setSettings(false)} />}
     </main>
@@ -181,6 +193,29 @@ function Settings({ save, place, mute, put, close }: { save: Save; place: string
             <Plain className="bg-[#c22a55]" onClick={() => { put(empty(Date.now())); setSure(false); close() }}>Clear everything</Plain><Plain onClick={() => setSure(false)}>Keep my town</Plain></div>
         : <Plain onClick={() => setSure(true)}>Start over</Plain>}
     </Sheet>
+  )
+}
+
+function Practised({ result, road, save, region, practise, again, full, town }: { result: Result; road: Road; save: Save; region: Region; practise: (id: string) => void; again: () => void; full: () => void; town: () => void }) {
+  const { won, n } = result, id = result.practice!, all = !nextStep(save.practised, region)
+  return (
+    <section className="absolute inset-0 flex flex-col justify-end overflow-y-auto bg-ink/20">
+      <div className="mx-auto w-full max-w-xl glass rounded-t-3xl px-6 pt-6 pb-[calc(1.5rem+var(--sab))]">
+        <h2 className="text-4xl leading-none font-bold">{!won ? 'The stone held' : all ? 'Ready for the Monolith' : 'The stone broke'}</h2>
+        <p className="mt-2 text-lg leading-snug">You brought <b>{fmt(n)}</b> shapes. It needed {fmt(road.monolith)}. <b>+{fmt(result.cleared)} land.</b></p>
+        <details className="mt-1" open={!won}>
+          <summary className="cursor-pointer py-2 text-xl font-bold">Compare with the best route</summary>
+          <div className="mt-1 grid grid-cols-2 gap-4"><Route title="Yours" steps={result.steps} /><Route title="Best" steps={road.best} /></div>
+        </details>
+        {won
+          ? <StepsMenu save={save} region={region} practise={practise} full={full} />
+          : <><Big onClick={again}><ArrowClockwise weight="bold" /> Try again</Big></>}
+        <div className="flex gap-2">
+          <Plain className="whitespace-nowrap" onClick={() => practise(id)}><Shuffle weight="bold" /> New numbers</Plain>
+          <Plain onClick={town}><House weight="fill" /> Town</Plain>
+        </div>
+      </div>
+    </section>
   )
 }
 
