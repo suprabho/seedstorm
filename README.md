@@ -9,3 +9,5 @@ A one-player math game, built with Vite, React, PixiJS, Tailwind CSS and Phospho
 - `icon.html` draws the app icon from the game's own shapes. Open it with `npm run dev`, then run `node scripts/icons.mjs` to redraw the files in `public/icons`.
 
 The town is saved in the browser on each device. Settings, Backup moves it to another one.
+
+Each region has five short practice steps and then its full road. The steps are listed in `src/practice.ts`; edit a region's list to change its set.

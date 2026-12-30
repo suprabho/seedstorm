@@ -1,4 +1,5 @@
 import { makeRoad, type Kit, type Road } from './math'
+import { makePractice } from './practice'
 import type { Snapshot } from './engine'
 
 /**
@@ -25,16 +26,16 @@ export function guardBack(onBack: () => void) {
 
 // ---------- the run in progress, kept on this device ----------
 const KEY = 'math-road-run'
-type Kept = { v: 1; seed: number; kit: Kit; check: string; at: Snapshot }
+type Kept = { v: 1; seed: number; kit: Kit; practice?: string; check: string; at: Snapshot }
 /** Tells whether a road rebuilt from its seed is the same one, in case an update changed how roads are made. */
 const check = (r: Road) => JSON.stringify([r.start, r.monolith, r.bestCount, r.stages])
 
-export const packRun = (road: Road, at: Snapshot): string => JSON.stringify({ v: 1, seed: road.seed, kit: road.kit, check: check(road), at } satisfies Kept)
+export const packRun = (road: Road, at: Snapshot): string => JSON.stringify({ v: 1, seed: road.seed, kit: road.kit, practice: road.practice, check: check(road), at } satisfies Kept)
 export const unpackRun = (text: string | null): { road: Road; at: Snapshot } | null => {
   try {
     const k = JSON.parse(text ?? 'null') as Kept | null
     if (k?.v !== 1) return null
-    const road = makeRoad(k.seed, k.kit)
+    const road = k.practice ? makePractice(k.practice, k.seed) : makeRoad(k.seed, k.kit)
     return check(road) === k.check ? { road, at: k.at } : null
   } catch { return null }
 }

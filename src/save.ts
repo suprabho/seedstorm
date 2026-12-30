@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { practiceOf } from './practice'
 import { BUILDINGS, WONDERS, type BuildingId, type WonderId } from './town'
 
 export type PlotId = BuildingId | WonderId
@@ -11,10 +12,13 @@ export type Save = {
   facts: Partial<Record<WonderId, number[]>> // which of a Wonder's questions are done
   raised: Partial<Record<PlotId, number>> // the number of runs made when it was finished
   skills: Partial<Record<BuildingId, Skill>>
+  practised: string[] // practice steps done, by id
   mute: boolean
 }
 export const NEED = 3, FACTS_NEEDED = 6
-export const empty = (since = 0): Save => ({ v: 1, since, land: 0, runs: 0, wins: 0, claimed: [], right: {}, facts: {}, raised: {}, skills: {}, mute: false })
+export const empty = (since = 0): Save => ({ v: 1, since, land: 0, runs: 0, wins: 0, claimed: [], right: {}, facts: {}, raised: {}, skills: {}, practised: [], mute: false })
+/** Whether anything has been done in this town yet. */
+export const played = (s: Save) => s.runs > 0 || s.claimed.length > 0 || s.practised.length > 0 || s.land > 0
 const LAND = Object.fromEntries([...BUILDINGS, ...WONDERS].map(p => [p.id, p.land])) as Record<PlotId, number>
 export const freeLand = (s: Save) => Math.max(0, s.land - s.claimed.reduce((n, id) => n + LAND[id], 0))
 export const isBuilt = (s: Save, id: PlotId) => s.raised[id] !== undefined
@@ -31,6 +35,7 @@ export const merge = (a: Save, b: Save): Save => {
     v: 1, since: a.since, land: Math.max(a.land, b.land), runs: Math.max(a.runs, b.runs), wins: Math.max(a.wins, b.wins), mute: a.mute,
     claimed: [...new Set([...a.claimed, ...b.claimed])], right: both(a.right, b.right, Math.max), raised: both(a.raised, b.raised, Math.min),
     facts: both(a.facts, b.facts, (p, q) => [...new Set([...p, ...q])].sort()), skills: both(a.skills, b.skills, (p, q) => (p.last >= q.last ? p : q)),
+    practised: [...new Set([...a.practised, ...b.practised])],
   }
 }
 /** Accepts only what looks like a save, so a bad backup can't break the game. */
@@ -39,6 +44,7 @@ export const clean = (x: unknown): Save | null => {
   const o = x as Save, n = (q: unknown, hi = 1e9) => (typeof q === 'number' && isFinite(q) ? Math.min(hi, Math.max(0, Math.floor(q))) : 0), out = empty(n(o.since, 1e14))
   out.land = n(o.land); out.runs = n(o.runs); out.wins = n(o.wins); out.mute = o.mute === true
   if (Array.isArray(o.claimed)) out.claimed = [...new Set(o.claimed.filter(id => id in LAND))]
+  if (Array.isArray(o.practised)) out.practised = [...new Set(o.practised.filter(id => typeof id === 'string' && practiceOf(id)))]
   for (const { id } of BUILDINGS) {
     if (o.right?.[id]) out.right[id] = n(o.right[id], NEED)
     const k = o.skills?.[id]; if (k) out.skills[id] = { level: Math.max(1, n(k.level, 3)), streak: n(k.streak, 9), last: n(k.last, 1e14) }
@@ -88,7 +94,7 @@ export function useSave() {
         const kept = snap.exists ? clean(snap.data()) : null
         doc.current = d
         // A town that has never been played gives way to the stored one.
-        if (kept) put(now.current.runs === 0 && !now.current.claimed.length ? kept : merge(now.current, kept)); else if (now.current.runs) push()
+        if (kept) put(!played(now.current) ? kept : merge(now.current, kept)); else if (played(now.current)) push()
         setPlace('account')
       } catch { /* this device still keeps it */ }
     })()
