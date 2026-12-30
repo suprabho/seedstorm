@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BASE, apply, barrierCost, choose, greedy, isPrime, makeField, makeRoad, rng, share, wave, whole, type CurveKind, type Kit, type Road } from '../src/math'
+import { BASE, apply, barrierCost, barrierSum, choose, gateSum, greedy, isPrime, makeField, makeRoad, rng, share, tidy, wave, type Gate, type CurveKind, type Kit, type Road } from '../src/math'
 import { BUILDINGS, kitFor } from '../src/town'
 
 const kits: [string, Kit][] = [['nothing built', BASE], ...BUILDINGS.map(b => [b.name, kitFor([b.id], [b.id])] as [string, Kit]), ['everything built', kitFor(BUILDINGS.map(b => b.id), ['weatherTower'])]]
@@ -11,7 +11,7 @@ describe.each(kits)('roads with %s', (_name, kit) => {
   it('stay readable, winnable and fair', () => {
     const rand = rng(99)
     for (const r of roads) {
-      for (const s of r.best) { expect(Number.isInteger(s.after)).toBe(true); expect(s.after).toBeGreaterThan(0); expect(s.after).toBeLessThan(40000) }
+      for (const s of r.best) { expect(tidy(s.after)).toBe(s.after); expect(s.after).toBeLessThan(40000) }
       expect(greedy(r, 1)).toBeLessThanOrEqual(r.bestCount)
       expect(greedy(r, 0.7)).toBeGreaterThanOrEqual(r.monolith)
     }
@@ -55,5 +55,34 @@ describe.each(['line', 'parabola', 'sine'] as CurveKind[])('%s fields', kind => 
 it('curves match their formulas', () => {
   expect(wave({ kind: 'sine', a: 2, b: 1, c: 1 }, Math.PI / 2)).toBeCloseTo(3)
   expect(wave({ kind: 'parabola', a: 0.5, b: 3, c: 1 }, 5)).toBe(3)
-  expect(wave({ kind: 'line', a: 0.5, b: -1, c: 0 }, 4)).toBe(1); expect(whole(-4)).toBe(1)
+  expect(wave({ kind: 'line', a: 0.5, b: -1, c: 0 }, 4)).toBe(1)
+})
+describe('counts', () => {
+  const g = (label: string, f: Gate['f']): Gate => ({ kind: 'x', label, f }), at = (gate: Gate, n: number) => apply({ type: 'gate', options: [gate, gate] }, 0, n)
+  it('can be decimals, zero or negative', () => {
+    expect(tidy(22.5)).toBe(22.5); expect(tidy(-7.294)).toBe(-7.29); expect(tidy(1234.5)).toBe(1235); expect(Object.is(tidy(-0.001), 0)).toBe(true)
+    expect(at(g('× 3/2', n => n * 1.5), 15)).toBe(22.5)
+    expect(at(g('5 − n', n => 5 - n), 8)).toBe(-3)
+    const basalt = { kind: 'basalt', cost: 20 } as const
+    expect(apply({ type: 'wall', options: [basalt, basalt, basalt] }, 0, 12)).toBe(-8)
+  })
+  it('write their sums correctly', () => {
+    expect(gateSum(g('20 − n', n => 20 - n), -3)).toBe('20 − (−3) = 23')
+    expect(gateSum(g('2(n + 5)', n => 2 * (n + 5)), -3)).toBe('2(−3 + 5) = 4')
+    expect(gateSum(g('2n + 5', n => 2 * n + 5), -3)).toBe('2 × (−3) + 5 = −1')
+    expect(gateSum(g('n² ÷ 4', n => n * n / 4), -3)).toBe('(−3)² ÷ 4 = 2.25')
+    expect(gateSum(g('× 3/2', n => n * 1.5), 15)).toBe('15 × 3/2 = 22.5')
+    expect(gateSum(g('10√n', n => 10 * Math.sqrt(n)), 7)).toBe('10√7 ≈ 26.46')
+    expect(barrierSum({ kind: 'marble', top: 1, bottom: 4 }, -8)).toBe('−8 − 1/4 of (−8) = −6')
+    expect(barrierSum({ kind: 'marble', top: 1, bottom: 4 }, 0)).toBe('0 − 1/4 of 0 = 0')
+  })
+  it('keep the swarm when √ or log has no real answer', () => {
+    const root = g('10√n', n => 10 * Math.sqrt(n))
+    expect(at(root, -9)).toBe(-9); expect(gateSum(root, -9)).toBe('10√(−9) has no real answer: still −9')
+    expect(at(g('5 log₂ n', n => 5 * Math.log2(n)), 0)).toBe(0)
+  })
+  it('only whole numbers get a free geode or obsidian', () => {
+    expect(barrierCost({ kind: 'geode', divisor: 3, cost: 9 }, 4.5)).toBe(9); expect(barrierCost({ kind: 'geode', divisor: 3, cost: 9 }, -12)).toBe(0)
+    expect(barrierCost({ kind: 'obsidian', cost: 9 }, 7.5)).toBe(9); expect(barrierCost({ kind: 'obsidian', cost: 9 }, -7)).toBe(9)
+  })
 })
