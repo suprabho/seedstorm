@@ -140,7 +140,7 @@ function RegionSheet({ region, save, ready, close, run, practise, see }: { regio
     <Sheet title={REGION_NAMES[region]} close={close}>
       <p className="mt-2 text-xl text-[#d6d2f4]">{LAND[region].about}</p>
       {isOpen(save, region)
-        ? <StepsMenu save={save} region={region} practise={practise} full={run} ready={ready} />
+        ? <StepsMenu save={save} region={region} practise={practise} full={run} ready={ready} skip />
         : <><p className="mt-3 text-lg leading-snug">Finish the {nameOf(by!)} to open this region.</p><Big onClick={() => see(by!)}><Sparkle weight="fill" /> See the {nameOf(by!)}</Big></>}
     </Sheet>
   )
