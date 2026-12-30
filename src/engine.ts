@@ -1,0 +1,644 @@
+import 'pixi.js/unsafe-eval'
+import { Application, CanvasSource, Container, Graphics, Rectangle, Sprite, Text, Texture } from 'pixi.js'
+import { STONE, STONES, polyhedron, ringedMentor, stoneHeight, swarmKind, type Rock } from './kit/iso-stones.js'
+import { glassSprite, pool, sea } from './kit/iso-glass.js'
+import { PAL, chunk, cone, flower, gate, iceWall, monolith, tile, tree, type Thing } from './kit/iso-kit.js'
+import { CURVES, FIELD_LENGTH, apply, barrierLabel, barrierSum, rng, whole, share, stepLabel, touches, wave, type Barrier, type Curve, type Road, type Stage, type Step } from './math'
+import { sfx } from './sound'
+
+// Positions are in road pixels: u across the screen, v up the road, z above the ground.
+const U = 26, HALF = 156, ROW = U / 2, GAP = 540, MAX_SEEDS = 180
+const X_UNIT = 44, Y_UNIT = 34 // one unit of the curve's x and y axes, in road pixels
+const PANEL = 312 // height of the curve controls, in screen pixels
+const DPR = (globalThis.devicePixelRatio || 1) > 1.5 ? 3 : 2 // shapes are painted once at this sharpness
+const GOLDEN = Math.PI * (3 - Math.sqrt(5))
+
+type Tex = { t: Texture; ax: number; ay: number }
+type Thing2 = { v: number; u: number; r: number; s: Container; kind: 'rubble' | 'field' | 'wall' | 'gate' | 'mono'; alive: boolean; size: number; rock?: Rock; stage?: number; choice?: number }
+type Chunk = { s: Sprite; u: number; v: number; z: number; du: number; dv: number; dz: number; spin: number; life: number }
+type Seed = { s: Sprite; u: number; v: number; z: number; k: number }
+type Plant = { s: Sprite; age: number }
+type TileT = { s: Sprite; u: number; v: number; bloom: number; age: number; to: number; edge: boolean }
+
+export type Hud = {
+  phase: 'idle' | 'run' | 'curve' | 'fly' | 'mono' | 'done'
+  n: number; progress: number; smashed: number; chain: number
+  sum?: { text: string; id: number; up: boolean }
+  curve: Curve; undo: boolean
+}
+export type Region = 'coast' | 'stepwell' | 'night'
+export type Trip = { region?: Region; mentor?: boolean; petals?: boolean }
+export type Result = { won: boolean; n: number; steps: Step[]; smashed: number; cleared: number; hits: number; total: number }
+
+export class Game {
+  app = new Application()
+  private world = new Container()
+  private ground = new Container()
+  private things = new Container({ sortableChildren: true })
+  private over = new Container()
+  private line = new Graphics()
+  private tex: Record<string, Tex> = {}
+  private tiles: TileT[] = []
+  private live: TileT[] = []
+  private objs: Thing2[] = []
+  private chunks: Chunk[] = []
+  private pool: Sprite[] = []
+  private seeds: Seed[] = []
+  private plants: Plant[] = []
+  private later: { t: number; f: () => void }[] = []
+  private badge!: Text
+  private monoText?: Text
+  private road!: Road
+  private stageV: number[] = []
+  private endV = 0
+  private si = 0
+  private u = 0; private v = 0; private wantU = 0; private z = 0
+  private cam = 0; private camLift = 0
+  private n = 1; private time = 0; private freeze = 0; private shake = 0
+  private chain = 0; private chainT = 0; private smashed = 0
+  private steps: Step[] = []
+  private curve: Curve = CURVES.line.start
+  private hits = 0; private total = 0
+  private flyX = 0; private monoT = 0; private monoLeft = 0; private won = false
+  private keys = new Set<string>()
+  private drag: { x: number; u: number } | null = null
+  private random = rng(1)
+  private calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+  private scale = 1
+  phase: Hud['phase'] = 'idle'
+  paused = false
+  private sum?: Hud['sum']
+  onHud: (h: Hud) => void = () => {}
+  onDone: (r: Result) => void = () => {}
+
+  async init(host: HTMLElement) {
+    await this.app.init({ resizeTo: host, background: PAL.sea, antialias: true, resolution: Math.min(devicePixelRatio || 1, 2), autoDensity: true, preference: 'webgl' })
+    host.appendChild(this.app.canvas)
+    this.app.canvas.style.touchAction = 'none'
+    await Promise.race([document.fonts.load('700 40px Jost'), new Promise(r => setTimeout(r, 2500))]).catch(() => {})
+    this.bakeAll()
+    this.world.addChild(this.ground, this.things, this.line, this.over)
+    this.app.stage.addChild(this.back, this.world)
+    this.listen(host)
+    this.app.ticker.add(t => this.frame(Math.min(t.deltaMS / 1000, 0.05)))
+  }
+  destroy() { this.app.destroy(true, { children: true }) }
+
+  // ---------- drawing ----------
+  private cells: { name: string; canvas: HTMLCanvasElement; x: number; y: number }[] = []
+  /** Paints one glass shape. `glow` adds its shadow, and light of its own colour, on the ground beneath it. */
+  private bakeOne(name: string, thing: Thing, scale = U, glow?: string, r = 0) {
+    const g = glassSprite(thing, { U: scale, dpr: DPR })
+    if (!glow) { this.cells.push({ name, canvas: g.canvas, x: g.x, y: g.y }); return }
+    const R = r * 1.5 + 8, x0 = Math.min(g.x, -R), y0 = Math.min(g.y, -R / 2), x1 = Math.max(g.x + g.w, R), y1 = Math.max(g.y + g.h, R / 2 + 4)
+    const c = document.createElement('canvas'); c.width = Math.ceil((x1 - x0) * DPR); c.height = Math.ceil((y1 - y0) * DPR)
+    const k = c.getContext('2d')!; k.scale(DPR, DPR); k.translate(-x0, -y0)
+    pool(k, 0, 1, r, PAL.shadow, 0.34); pool(k, r * 0.25, r * 0.2, r * 0.9, glow, 0.4)
+    k.drawImage(g.canvas, g.x, g.y, g.w, g.h)
+    this.cells.push({ name, canvas: c, x: x0, y: y0 })
+  }
+  /** Packs every shape into one sheet, so the whole scene draws in a few batches. */
+  private pack() {
+    const W = 2048, gap = 4, at = new Map<string, [number, number]>()
+    let x = gap, y = gap, row = 0
+    for (const c of this.cells.sort((a, b) => b.canvas.height - a.canvas.height)) {
+      if (x + c.canvas.width + gap > W) { x = gap; y += row + gap; row = 0 }
+      at.set(c.name, [x, y]); x += c.canvas.width + gap; row = Math.max(row, c.canvas.height)
+    }
+    const sheet = document.createElement('canvas'); sheet.width = W; sheet.height = y + row + gap
+    const k = sheet.getContext('2d')!
+    for (const c of this.cells) k.drawImage(c.canvas, ...at.get(c.name)!)
+    const source = new CanvasSource({ resource: sheet, resolution: DPR, autoGenerateMipmaps: true, scaleMode: 'linear' })
+    for (const c of this.cells) {
+      const [cx, cy] = at.get(c.name)!, w = c.canvas.width / DPR, h = c.canvas.height / DPR
+      this.tex[c.name] = { t: new Texture({ source, frame: new Rectangle(cx / DPR, cy / DPR, w, h) }), ax: -c.x / w, ay: -c.y / h }
+    }
+    this.sheet = `${W}x${sheet.height}`; this.cells = []
+  }
+  sheet = ''
+  private paintSea() {
+    const { width, height } = this.app.screen
+    if (this.seaSize === `${width}x${height}`) return
+    this.seaSize = `${width}x${height}`
+    const c = document.createElement('canvas'); c.width = Math.max(1, Math.ceil(width / 2)); c.height = Math.max(1, Math.ceil(height / 2))
+    this.dim.sky(c.getContext('2d')!, c.width, c.height)
+    const old = this.back.texture
+    this.back.texture = Texture.from(c, true); this.back.setSize(width, height)
+    if (old !== Texture.EMPTY) old.destroy(true)
+  }
+  private seaSize = ''
+  private back = new Sprite(Texture.EMPTY)
+  private shade?: Sprite
+  private bakeAll() {
+    for (const k of KINDS) this.bakeOne(k, polyhedron(k, 0.3, undefined, 0), 24)
+    this.bakeOne('tile', ground('#E3E0EE')); this.bakeOne('flat', flat('#E3E0EE'), U * 1.05)
+    ;[PAL.leaf, PAL.leafB, PAL.sand, PAL.blossom, PAL.water].forEach((c, i) => { this.bakeOne(`bloom${i}`, ground(c)); this.bakeOne(`bloomflat${i}`, flat(c), U * 1.05) })
+    for (const k of RUBBLE) {
+      const { chip, glow } = ROCKS[k]
+      for (const v of [1, 2]) this.bakeOne(`small-${k}${v}`, STONES[k](1, v), 10, glow, 12)
+      for (const v of [1, 2]) this.bakeOne(`chip-${k}${v}`, chunk(v + 2, chip))
+    }
+    for (const v of [1, 2]) this.bakeOne(`field${v}`, STONES[FIELD](1, v), 13.5, ROCKS[FIELD].glow, 17)
+    for (const k of RUBBLE) this.bakeOne(`wall-${k}`, STONES[k](1, 2), 25, ROCKS[k].glow, 40)
+    this.bakeOne('mentor', ringedMentor('cube', 0.42), 26)
+    this.bakeOne('wall-ice', iceWall(4), 23, PAL.water, 44)
+    this.bakeOne('gate', gate(5.4, 3.3))
+    this.bakeOne('mono', monolith(), 46, PAL.gate, 150)
+    for (let i = 0; i < 5; i++) { this.bakeOne(`chip${i}`, chunk(i + 1)); this.bakeOne(`chipc${i}`, chunk(i + 6, [PAL.blossom, PAL.seed, PAL.leafB, PAL.water, PAL.gate][i])) }
+    this.bakeOne('icechip', chunk(3, PAL.ice))
+    const plants = [flower(), flower(PAL.gate, 0.4), flower(PAL.white, 0.6), cone(1.5), tree(), tree(0.36, PAL.blossom), cone(1.1, PAL.leafB)]
+    plants.forEach((p, i) => this.bakeOne(`plant${i}`, p, 24, [PAL.blossom, PAL.gate, PAL.water, PAL.leaf, PAL.leafB, PAL.blossom, PAL.leafB][i], 9))
+    const c = document.createElement('canvas'); c.width = 128 * DPR; c.height = 64 * DPR
+    const k = c.getContext('2d')!; k.scale(DPR, DPR)
+    pool(k, 62, 30, 42, PAL.shadow, 0.5); pool(k, 68, 34, 40, PAL.seed, 0.4)
+    this.cells.push({ name: 'swarm', canvas: c, x: -64, y: -32 })
+    this.pack()
+  }
+  private sprite(name: string, u: number, v: number, z = 0) {
+    const x = this.tex[name], s = new Sprite(x.t)
+    s.anchor.set(x.ax, x.ay); s.position.set(u, -v - z)
+    return s
+  }
+  private label(text: string, size: number, color: string = PAL.ink, max = 999) {
+    const t = new Text({ text, resolution: 3, style: { fontFamily: 'Jost, Century Gothic, sans-serif', fontWeight: '700', fontSize: size, fill: color, align: 'center', lineHeight: size * 1.05 } })
+    t.anchor.set(0.5)
+    if (t.width > max) t.scale.set(max / t.width)
+    return t
+  }
+
+  // ---------- building a road ----------
+  load(road: Road, trip: Trip = {}) {
+    this.trip = trip; this.undoable = undefined; this.undone = false; this.seaSize = ''; this.dim = REGIONS[trip.region ?? 'coast']
+    for (const c of [this.ground, this.things, this.over]) c.removeChildren().forEach(k => k.destroy({ children: true }))
+    this.tiles = []; this.live = []; this.objs = []; this.chunks = []; this.pool = []; this.patch = 0; this.seeds = []; this.plants = []; this.later = []
+    this.line.clear()
+    this.road = road; this.random = rng(road.seed + 11)
+    this.si = 0; this.u = this.wantU = 0; this.v = 0; this.z = 0; this.cam = 0; this.camLift = 0
+    this.n = road.start; this.steps = []; this.smashed = 0; this.chain = 0; this.hits = 0; this.total = 0; this.freeze = this.shake = 0
+    this.monoText = undefined; this.won = false; this.sum = undefined; this.keys.clear(); this.drag = null
+
+    let v = 460
+    this.stageV = road.stages.map((s, i) => {
+      const at = v
+      if (s.type === 'gate') this.addGate(s, i, at)
+      else if (s.type === 'wall') this.addWall(s, i, at)
+      else { this.addField(s, i, at); v += FIELD_LENGTH * X_UNIT + 60 }
+      if (s.type !== 'curve') this.addRubble(at + 110, at + GAP - 130)
+      v += GAP
+      return at
+    })
+    this.endV = v + 60
+    this.addMonolith()
+    this.addTiles(this.endV + 700)
+    for (let i = 0; i < 14; i++) this.addRubbleAt((this.random() - 0.5) * 230, 170 + i * 14)
+
+    this.shade = this.sprite('swarm', 0, 0); this.things.addChild(this.shade); this.shade.zIndex = -1e6
+    this.badge = this.label(String(this.n), 34, PAL.white)
+    this.badge.style.stroke = { color: PAL.ink, width: 7, join: 'round' }
+    this.over.addChild(this.badge)
+    this.mentor = undefined
+    if (trip.mentor) { this.mentor = this.sprite('mentor', 0, 0); this.things.addChild(this.mentor) }
+    this.syncSeeds(true)
+    this.phase = 'idle'
+    this.place(); this.hud()
+  }
+  private trip: Trip = {}
+  private dim = REGIONS.coast
+  private mentor?: Sprite
+  private undone = false
+  private undoable?: { before: number; stage: Extract<Stage, { type: 'gate' }>; choice: number }
+  /** Al-Khwarizmi's gift: once a run, take the other side of the gate just passed. */
+  undo() {
+    const q = this.undoable
+    if (!q || this.phase !== 'run') return
+    this.undone = true; this.undoable = undefined; this.steps.pop()
+    const c = 1 - q.choice, before = q.before, after = whole(q.stage.options[c].f(before))
+    this.n = after; this.steps.push({ label: q.stage.options[c].label, before, after, type: 'gate' })
+    this.sum = { id: this.steps.length + 100, up: after >= before, text: `Undone: ${gateSum(q.stage.options[c], before)} = ${after.toLocaleString('en')}` }
+    sfx.gate(true); this.bloom(this.u, this.v, 70); this.syncSeeds(); this.hud()
+  }
+  /** The road rests while the town is on screen. */
+  rest(on: boolean) { if (on) this.app.ticker.stop(); else { this.app.resize(); this.app.ticker.start() } }
+  start() { this.phase = 'run'; this.hud() }
+
+  private addTiles(end: number) {
+    const rows: TileT[] = []
+    for (let k = -30; k * ROW < end; k++) {
+      const off = k & 1 ? U : 0
+      for (let c = -4; c <= 4; c++) {
+        const u = c * 2 * U + off
+        if (Math.abs(u) > HALF + 14) continue
+        const edge = Math.abs(u) > HALF + 14 - U, s = this.sprite(edge ? 'tile' : 'flat', u, k * ROW)
+        s.tint = roadTint(u, k * ROW, this.dim.road)
+        rows.push({ s, u, v: k * ROW, bloom: 0, age: 0, to: 0, edge })
+      }
+    }
+    rows.sort((a, b) => b.v - a.v)
+    for (const t of rows) this.ground.addChild(t.s)
+    this.tiles = rows
+  }
+  private put(o: Omit<Thing2, 'alive'>) {
+    o.s.zIndex = -o.v; this.things.addChild(o.s)
+    this.objs.push({ ...o, alive: true })
+  }
+  private addRubbleAt(u: number, v: number, rock: Rock = 'sandstone') {
+    const s = this.sprite(`small-${rock}${1 + Math.floor(this.random() * 2)}`, u, v)
+    s.scale.set(0.85 + this.random() * 0.35)
+    this.put({ u, v, r: 15, s, kind: 'rubble', size: 1, rock })
+  }
+  /** Rubble costs nothing and is laid out as geometry: rings, waves, wedges and lattices. */
+  private patch = 0
+  private addRubble(from: number, to: number) {
+    const rock = this.dim.rocks[this.patch++ % this.dim.rocks.length]
+    const r = this.random, mid = (from + to) / 2, shape = Math.floor(r() * 5), flip = r() < 0.5 ? -1 : 1
+    if (shape === 0) for (let i = 0; i < 16; i++) { const a = (i / 16) * 2 * Math.PI; this.addRubbleAt(Math.cos(a) * 105, mid + Math.sin(a) * 105, rock) }
+    if (shape <= 1) for (let i = 0; i < 7; i++) { const a = (i / 7) * 2 * Math.PI; this.addRubbleAt(Math.cos(a) * 42, mid + Math.sin(a) * 42, rock) }
+    if (shape === 1 || shape === 2) for (let i = 0; i < 20; i++) this.addRubbleAt(Math.sin(i * 0.5) * 100 * flip, from + (i * (to - from)) / 20, rock)
+    if (shape === 3) for (let i = 0; i < 6; i++) for (let j = 0; j <= i; j++) this.addRubbleAt((j - i / 2) * 40, from + 20 + i * 38, rock)
+    if (shape === 4) for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) this.addRubbleAt((j - 1.5) * 34 + (i % 2) * 17 + flip * 45, from + 10 + i * 36, rock)
+  }
+  private addGate(s: Extract<Stage, { type: 'gate' }>, i: number, v: number) {
+    s.options.forEach((g, c) => {
+      const box = new Container(), u = c ? 78 : -78
+      const p = this.sprite('gate', 0, 0)
+      const t = this.label(g.label, 25, PAL.white, 112); t.y = -2.27 * 1.2247 * U
+      box.addChild(p, t); box.position.set(u, -v)
+      this.put({ u, v, r: 0, s: box, kind: 'gate', size: 0, stage: i, choice: c })
+    })
+  }
+  private barrier(b: Barrier) {
+    const box = new Container()
+    box.addChild(this.sprite(`wall-${b.kind}`, 0, 0))
+    const [a, z] = barrierLabel(b)
+    const y = b.kind === 'ice' ? -68 : -stoneHeight[b.kind] * 1.2247 * 25 - 14
+    const plate = this.label(z ? `${a}\n${z}` : a, 22, PAL.white, 90)
+    const w = plate.width + 14, h = plate.height + 6
+    box.addChild(new Graphics().roundRect(-w / 2, y - h / 2, w, h, 8).fill(PAL.ink))
+    plate.y = y; box.addChild(plate)
+    return box
+  }
+  private addWall(s: Extract<Stage, { type: 'wall' }>, i: number, v: number) {
+    s.options.forEach((b, c) => {
+      const box = this.barrier(b), u = (c - 1) * 106
+      box.position.set(u, -v)
+      this.put({ u, v, r: 0, s: box, kind: 'wall', size: 3, rock: b.kind === 'ice' ? undefined : b.kind, stage: i, choice: c })
+    })
+  }
+  private addField(s: Extract<Stage, { type: 'curve' }>, i: number, v: number) {
+    for (const p of s.field.stones) {
+      const u = p.y * Y_UNIT, at = v + p.x * X_UNIT
+      this.put({ u, v: at, r: 0, s: this.sprite(`field${1 + Math.floor(this.random() * 2)}`, u, at), kind: 'field', size: 2, stage: i, rock: FIELD })
+    }
+  }
+  private addMonolith() {
+    const box = new Container(), v = this.endV
+    box.addChild(this.sprite('mono', 0, 0)); box.position.set(0, -v)
+    const t = this.label(this.road.monolith.toLocaleString('en'), 34, PAL.ink, 96); t.y = -170
+    box.addChild(t); this.monoText = t
+    this.put({ u: 0, v, r: 0, s: box, kind: 'mono', size: 3 })
+  }
+
+  // ---------- input ----------
+  private listen(host: HTMLElement) {
+    const c = this.app.canvas
+    c.addEventListener('pointerdown', e => { this.drag = { x: e.clientX, u: this.wantU }; try { c.setPointerCapture(e.pointerId) } catch { /* fine without */ } })
+    c.addEventListener('pointermove', e => {
+      if (this.drag && this.phase === 'run') this.wantU = clamp(this.drag.u + ((e.clientX - this.drag.x) / this.scale) * 1.35, -HALF + 26, HALF - 26)
+    })
+    for (const n of ['pointerup', 'pointercancel']) c.addEventListener(n, () => { this.drag = null })
+    addEventListener('keydown', e => { if (/^Arrow(Left|Right)$|^[adAD]$/.test(e.key) && !(e.target instanceof HTMLInputElement)) this.keys.add(e.key.toLowerCase()) })
+    addEventListener('keyup', e => this.keys.delete(e.key.toLowerCase()))
+    addEventListener('blur', () => { this.keys.clear(); this.drag = null })
+    void host
+  }
+  /** Used by the automatic playtest. */
+  steer(u: number) { this.wantU = u }
+  get view() { return { v: this.v, si: this.si, n: this.n, phase: this.phase, stageV: this.stageV, fps: this.app.ticker.FPS, road: this.road, seeds: this.seeds.length } }
+
+  // ---------- curve moment ----------
+  setCurve(k: Curve) { this.curve = k; if (this.phase === 'curve') this.drawCurve(); this.hud() }
+  private drawCurve() {
+    const s = this.road.stages[this.si]; if (s.type !== 'curve') return
+    const v0 = this.stageV[this.si], g = this.line.clear()
+    g.moveTo(0, -v0).lineTo(0, -(v0 + FIELD_LENGTH * X_UNIT)).stroke({ color: PAL.ink, width: 2, alpha: 0.45 })
+    for (let x = 0; x <= FIELD_LENGTH; x++) g.moveTo(-5, -(v0 + x * X_UNIT)).lineTo(5, -(v0 + x * X_UNIT)).stroke({ color: PAL.ink, width: 2, alpha: 0.45 })
+    g.moveTo(-4 * Y_UNIT, -v0).lineTo(4 * Y_UNIT, -v0).stroke({ color: PAL.ink, width: 2, alpha: 0.45 })
+    for (let y = -4; y <= 4; y++) g.moveTo(y * Y_UNIT, -v0 - 5).lineTo(y * Y_UNIT, -v0 + 5).stroke({ color: PAL.ink, width: 2, alpha: 0.45 })
+    for (let x = 0; x <= FIELD_LENGTH + 0.01; x += 0.1) { const p = [wave(this.curve, x) * Y_UNIT, -(v0 + x * X_UNIT)] as const; if (x === 0) g.moveTo(...p); else g.lineTo(...p) }
+    g.stroke({ color: PAL.gate, width: 6, cap: 'round', join: 'round' })
+    for (const o of this.objs) if (o.kind === 'field' && o.stage === this.si && o.alive) {
+      const hit = touches(this.curve, { x: (o.v - v0) / X_UNIT, y: o.u / Y_UNIT })
+      ;(o.s as Sprite).tint = hit ? 0xffdc7a : 0xffffff
+    }
+  }
+  launch() {
+    const s = this.road.stages[this.si]
+    if (this.phase !== 'curve' || s.type !== 'curve') return
+    this.hits = s.field.stones.filter(p => touches(this.curve, p)).length; this.total = s.field.total
+    this.phase = 'fly'; this.flyX = -0.6; this.world.setChildIndex(this.line, 1); this.hud()
+  }
+
+  // ---------- the loop ----------
+  private frame(real: number) {
+    if (!this.road || this.paused) return
+    this.keepUp(real)
+    if (this.freeze > 0) { this.freeze -= real; this.jolt(real); return }
+    const dt = real
+    this.time += dt
+    if (this.chainT > 0 && (this.chainT -= dt) <= 0) { this.chain = 0; this.hud() }
+    for (let i = this.later.length - 1; i >= 0; i--) if ((this.later[i].t -= dt) <= 0) this.later.splice(i, 1)[0].f()
+
+    if (this.phase === 'run') this.run(dt)
+    else if (this.phase === 'fly') this.fly(dt)
+    else if (this.phase === 'mono') this.siege(dt)
+    this.moveSeeds(dt); this.moveChunks(dt); this.grow(dt); this.place(); this.jolt(real)
+  }
+  private slow = 0
+  /** If a device can't hold about 45 frames a second, draw fewer pixels rather than stutter. */
+  private keepUp(dt: number) {
+    this.slow = clamp(this.slow + (dt > 0.023 ? dt : -dt * 1.5), 0, 9)
+    const now = this.app.renderer.resolution
+    if (this.slow > 1.5 && now > 1) { this.slow = 0; this.app.renderer.resolution = Math.max(1, now - 0.5); this.app.resize() }
+  }
+  private run(dt: number) {
+    const k = this.keys, push = (k.has('arrowright') || k.has('d') ? 1 : 0) - (k.has('arrowleft') || k.has('a') ? 1 : 0)
+    if (push) this.wantU = clamp(this.wantU + push * 330 * dt, -HALF + 26, HALF - 26)
+    this.u += (this.wantU - this.u) * (1 - Math.exp(-14 * dt))
+    const s = this.road.stages[this.si], at = s ? this.stageV[this.si] : this.endV - 150
+    const near = s && s.type !== 'curve' && at - this.v < 300 // time to do the sum
+    this.v += (near ? 98 : 178) * dt
+    this.smashNear()
+    if (this.v >= at - (s?.type === 'curve' ? 70 : s?.type === 'wall' ? 26 : 0)) {
+      if (!s) { this.phase = 'mono'; this.monoT = 0; this.monoLeft = this.road.monolith; this.hud() }
+      else if (s.type === 'curve') { this.phase = 'curve'; this.world.setChildIndex(this.line, 2); this.wantU = this.u; this.curve = CURVES[s.field.answer.kind].start; this.undoable = undefined; this.drawCurve(); this.hud() }
+      else this.choose(s, s.type === 'gate' ? (this.u < 0 ? 0 : 1) : this.u < -53 ? 0 : this.u > 53 ? 2 : 1)
+    }
+  }
+  private step(s: Stage, c: number, sh = 1) {
+    const before = this.n, after = apply(s, c, before, sh)
+    this.n = after; this.steps.push({ label: stepLabel(s, c), before, after, type: s.type })
+    this.sum = { id: this.steps.length, up: after >= before, text: '' }
+    return [before, after]
+  }
+  private choose(s: Exclude<Stage, { type: 'curve' }>, c: number) {
+    const mine = this.objs.filter(o => o.alive && o.stage === this.si && (o.kind === 'gate' || o.kind === 'wall'))
+    const [before, after] = this.step(s, c)
+    const f = (x: number) => x.toLocaleString('en')
+    if (s.type === 'gate') {
+      this.sum!.text = `${gateSum(s.options[c], before)} = ${f(after)}`
+      this.undoable = this.trip.mentor && !this.undone ? { before, stage: s, choice: c } : undefined
+      sfx.gate(after >= before)
+      for (const o of mine) { o.alive = false; if (o.choice === c) this.vanish(o.s, 1.35); else this.vanish(o.s, 0.8) }
+      this.bloom(this.u, this.v, 60)
+    } else {
+      this.sum!.text = barrierSum(s.options[c], before); this.undoable = undefined
+      for (const o of mine) {
+        if (o.choice === c) this.smash(o, true)
+        else this.later.push({ t: 0.16 + Math.abs(o.choice! - c) * 0.1, f: () => this.smash(o, true) })
+      }
+    }
+    this.si++; this.syncSeeds(); this.hud()
+  }
+  private vanish(s: Container, to: number) {
+    const from = s.scale.x; let t = 0
+    const go = (tk: { deltaMS: number }) => {
+      if (s.destroyed) { this.app.ticker.remove(go); return }
+      t += tk.deltaMS / 260; s.scale.set(from + (to - from) * t); s.alpha = 1 - t
+      if (t >= 1) { this.app.ticker.remove(go); s.visible = false }
+    }
+    this.app.ticker.add(go)
+  }
+  private fly(dt: number) {
+    const v0 = this.stageV[this.si]
+    this.flyX += dt * 5.2
+    const x = Math.max(0, this.flyX), y = wave(this.curve, Math.min(x, FIELD_LENGTH))
+    this.v = v0 + this.flyX * X_UNIT; this.wantU = this.u = this.flyX < 0 ? this.u + (y * Y_UNIT - this.u) * 0.2 : y * Y_UNIT
+    this.z = 26 * Math.sin(Math.min(1, x / FIELD_LENGTH) * Math.PI)
+    for (const o of this.objs) if (o.alive && o.kind === 'field' && o.stage === this.si && o.v < this.v + 8 && touches(this.curve, { x: (o.v - v0) / X_UNIT, y: o.u / Y_UNIT })) this.smash(o)
+    if (this.flyX >= FIELD_LENGTH + 0.2) {
+      const s = this.road.stages[this.si] as Extract<Stage, { type: 'curve' }>
+      const sh = share(s.field, this.curve), hit = Math.round(sh * s.field.total)
+      const [before, after] = this.step(s, 0, sh)
+      this.sum!.text = `${hit} of ${s.field.total} hit: ${before.toLocaleString('en')} × ${1 + sh === 2 ? '2' : `1${(sh).toFixed(2).slice(1)}`} = ${after.toLocaleString('en')}`
+      sfx.gate(true)
+      this.line.clear(); this.z = 0
+      // What the curve missed crumbles once the swarm is through, so the way ahead is clear.
+      for (const o of this.objs) if (o.alive && o.kind === 'field' && o.stage === this.si) { (o.s as Sprite).tint = 0xffffff }
+      this.si++; this.phase = 'run'; this.wantU = clamp(this.u, -HALF + 26, HALF - 26); this.syncSeeds(); this.hud()
+    }
+  }
+  private siege(dt: number) {
+    this.monoT += dt
+    const m = this.road.monolith, dur = 2.1, p = clamp((this.monoT - 0.35) / dur, 0, 1)
+    this.wantU = 0; this.u += (0 - this.u) * (1 - Math.exp(-6 * dt))
+    const left = Math.max(0, Math.round(m - this.n * p))
+    if (left !== this.monoLeft) {
+      this.monoLeft = left
+      if (this.monoText) this.monoText.text = left.toLocaleString('en')
+      if (Math.random() < 0.35) { sfx.rumble(); this.burst((Math.random() - 0.5) * 90, this.endV - 20, 60 + Math.random() * 110, 3, 0.7); this.shake = Math.max(this.shake, 2 + p * 5) }
+    }
+    const o = this.objs.find(q => q.kind === 'mono')!
+    o.s.x = this.calm ? 0 : Math.sin(this.time * 70) * p * 2.4
+    if (o.alive && left === 0) { this.won = true; this.finale(o); return }
+    if (o.alive && p >= 1) { this.won = false; o.s.x = 0; this.phase = 'done'; this.hud(); this.later.push({ t: 0.9, f: () => this.finish() }) }
+  }
+  private finale(o: Thing2) {
+    o.alive = false; o.s.visible = false; this.phase = 'done'; this.smashed++
+    this.freeze = this.calm ? 0 : 0.16; this.shake = 20; sfx.finale()
+    for (let i = 0; i < 9; i++) this.burst((Math.random() - 0.5) * 120, this.endV + (Math.random() - 0.5) * 60, i * 26, 16, 1.7)
+    for (let i = 1; i < 26; i++) this.later.push({ t: i * 0.055, f: () => this.bloom(0, this.endV, i * 24, 0.5) })
+    this.later.push({ t: 2.4, f: () => this.finish() })
+    this.hud()
+  }
+  private finish() {
+    this.onDone({ won: this.won, n: this.n, steps: this.steps, smashed: this.smashed, cleared: this.tiles.filter(t => t.bloom).length, hits: Math.min(this.hits, this.total), total: this.total })
+  }
+
+  // ---------- smashing ----------
+  private get radius() { return 14 + 3.1 * Math.sqrt(this.seeds.length) }
+  private smashNear() {
+    const R = Math.min(62, this.radius)
+    for (const o of this.objs) {
+      if (!o.alive || (o.kind !== 'rubble' && o.kind !== 'field') || Math.abs(o.v - this.v) > 90) continue
+      if (Math.hypot(o.u - this.u, (o.v - this.v) * 1.5) < R + o.r) this.smash(o)
+    }
+  }
+  private smash(o: Thing2, big = false) {
+    if (!o.alive) return
+    o.alive = false; o.s.visible = false
+    this.chain++; this.chainT = 0.9; this.smashed++
+    sfx.smash(this.chain, big)
+    this.burst(o.u, o.v, o.size * 12, big ? 26 : o.size === 2 ? 12 : 7, big ? 1.35 : 0.9, o.rock)
+    this.bloom(o.u, o.v, big ? 84 : o.size === 2 ? 50 : 34)
+    this.shake = Math.max(this.shake, big ? 11 : o.size === 2 ? 4 : 1.6)
+    if (big && !this.calm) this.freeze = 0.07
+    this.hud()
+  }
+  private burst(u: number, v: number, z: number, count: number, power: number, rock?: Rock) {
+    for (let i = 0; i < count && this.chunks.length < 420; i++) {
+      const x = this.tex[Math.random() < (this.trip.petals ? 0.65 : 0.3) ? `chipc${(Math.random() * 5) | 0}` : rock ? `chip-${rock}${1 + ((Math.random() * 2) | 0)}` : `chip${(Math.random() * 5) | 0}`]
+      const s = this.pool.pop() ?? new Sprite()
+      s.texture = x.t; s.anchor.set(0.5); s.visible = true; s.alpha = 1; s.scale.set((0.35 + Math.random() * 0.6) * (0.7 + power * 0.3))
+      if (!s.parent) this.things.addChild(s)
+      const a = Math.random() * 2 * Math.PI, q = (50 + Math.random() * 150) * power
+      this.chunks.push({ s, u: u + Math.cos(a) * 8, v: v + Math.sin(a) * 8, z: z * Math.random() + 6, du: Math.cos(a) * q, dv: Math.sin(a) * q * 0.7 + 45, dz: (120 + Math.random() * 230) * power, spin: (Math.random() - 0.5) * 14, life: 0.8 + Math.random() * 0.6 })
+    }
+  }
+  /** Stone turns to garden around a break. */
+  private bloom(u: number, v: number, r: number, plantRate = 0.2) {
+    if (this.trip.petals) { r *= 1.35; plantRate *= 1.5 }
+    for (const t of this.tiles) {
+      if (t.bloom || Math.abs(t.v - v) > r) continue
+      const d = Math.hypot(t.u - u, (t.v - v) * 1.4)
+      if (d > r) continue
+      t.bloom = 1; t.age = -d / 420; t.to = [0, 0, 1, 1, 2, 3, 4][(Math.random() * 7) | 0]; this.live.push(t)
+      if (Math.random() < plantRate && this.plants.length < 700) this.plant(t.u + (Math.random() - 0.5) * 12, t.v + (Math.random() - 0.5) * 8, d / 420)
+    }
+  }
+  private plant(u: number, v: number, wait = 0) {
+    const s = this.sprite(`plant${(Math.random() * 7) | 0}`, u, v)
+    s.zIndex = -v; s.scale.set(0); this.things.addChild(s); this.plants.push({ s, age: -wait - 0.12 })
+  }
+  private grow(dt: number) {
+    for (let i = this.live.length - 1; i >= 0; i--) {
+      const t = this.live[i]; t.age += dt
+      if (t.age < 0) continue
+      const p = Math.min(1, t.age / 0.32), x = this.tex[p >= 1 && !t.edge ? `bloomflat${t.to}` : `bloom${t.to}`]
+      if (t.s.texture !== x.t) { t.s.texture = x.t; t.s.anchor.set(x.ax, x.ay); t.s.tint = 0xffffff }
+      t.s.y = -t.v - Math.sin(p * Math.PI) * 9
+      if (p >= 1) this.live.splice(i, 1)
+    }
+    for (const p of this.plants) if (p.age < 0.7) { p.age += dt; if (p.age > 0) p.s.scale.set(springy(Math.min(1, p.age / 0.6))) }
+  }
+
+  // ---------- the swarm ----------
+  private syncSeeds(now = false) {
+    const want = Math.min(MAX_SEEDS, Math.round(this.n <= 100 ? this.n : 100 + 12 * Math.log2(this.n / 100)))
+    while (this.seeds.length < want) {
+      const i = this.seeds.length, s = this.sprite('tetra', 0, 0)
+      this.things.addChild(s)
+      const a = Math.random() * 6.3
+      this.seeds.push({ s, u: this.u + (now ? 0 : Math.cos(a) * 20), v: this.v + (now ? 0 : Math.sin(a) * 14), z: now ? 0 : 34 + Math.random() * 40, k: i })
+    }
+    // The swarm gains faces with every tenfold: tetrahedra, cubes, octahedra, decahedra. A few keep an older shape.
+    const kind = KINDS.indexOf(swarmKind(this.n))
+    for (const q of this.seeds) {
+      const h = (q.k * 0.7548) % 1, x = this.tex[KINDS[h < 0.15 ? Math.max(0, kind - 1) : kind]]
+      if (q.s.texture !== x.t) { q.s.texture = x.t; q.s.anchor.set(x.ax, x.ay) }
+    }
+    // A spent seed takes root where it lands.
+    while (this.seeds.length > want) { const q = this.seeds.pop()!; if (Math.random() < 0.6) this.plant(q.u, q.v); q.s.destroy() }
+  }
+  private moveSeeds(dt: number) {
+    const N = this.seeds.length, spread = Math.min(9, 96 / Math.sqrt(N))
+    const siege = this.phase === 'mono', flying = this.phase === 'fly'
+    for (const q of this.seeds) {
+      // Sunflower spacing: each seed sits one golden angle on from the last.
+      const r = spread * Math.sqrt(q.k + 0.5) * (flying ? 0.62 : 1), a = q.k * GOLDEN + this.time * 0.35
+      let tu = this.u + Math.cos(a) * r, tv = this.v + Math.sin(a) * r * 0.62
+      let tz = this.z + 5 + Math.abs(Math.sin(this.time * 7 + q.k * 1.7)) * 7
+      if (siege && this.monoT > 0.35) {
+        const c = (this.monoT * 1.5 + q.k * 0.618) % 1
+        tu = tu * (1 - c) + Math.sin(q.k) * 34 * c; tv = tv * (1 - c) + (this.endV - 34) * c; tz += Math.sin(c * Math.PI) * 90 + c * 60
+      }
+      const e = 1 - Math.exp(-(siege ? 16 : flying ? 20 - (q.k % 9) : 13 - (q.k % 6)) * dt)
+      q.u += (tu - q.u) * e; q.v += (tv - q.v) * e; q.z += (tz - q.z) * e
+      if (!siege && !flying) q.u = clamp(q.u, -HALF, HALF)
+      q.s.position.set(q.u, -q.v - q.z); q.s.rotation = Math.sin(this.time * 5 + q.k * 2.1) * 0.16; q.s.zIndex = -q.v
+    }
+  }
+  private moveChunks(dt: number) {
+    for (let i = this.chunks.length - 1; i >= 0; i--) {
+      const c = this.chunks[i]
+      c.dz -= 720 * dt; c.u += c.du * dt; c.v += c.dv * dt; c.z += c.dz * dt; c.life -= dt
+      const onRoad = Math.abs(c.u) < HALF + 20
+      if (c.z < 0 && c.dz < 0 && onRoad) { c.z = 0; c.dz *= -0.42; c.du *= 0.6; c.dv *= 0.6; c.spin *= 0.5 }
+      c.s.rotation += c.spin * dt; c.s.position.set(c.u, -c.v - c.z); c.s.zIndex = -c.v + 1
+      c.s.alpha = Math.min(1, c.life * 4)
+      if (c.life <= 0) { c.s.visible = false; this.pool.push(c.s); this.chunks.splice(i, 1) }
+    }
+  }
+
+  // ---------- camera ----------
+  private place() {
+    const { width, height } = this.app.screen
+    this.paintSea()
+    let fit = Math.min(width / 372, height / 620, 1.7)
+    if (this.phase === 'curve') fit = Math.min(fit, Math.max(0.5, (height - PANEL - 90) / (FIELD_LENGTH * X_UNIT + 50)))
+    this.scale = this.phase === 'idle' ? fit : this.scale + (fit - this.scale) * 0.09
+    const h = height / this.scale
+    let want = this.v + h * 0.2, k = 0.12
+    if (this.phase === 'curve') { want = this.stageV[this.si] + (FIELD_LENGTH * X_UNIT) / 2 - (PANEL / 2 - 34) / this.scale; k = 0.09 }
+    if (this.phase === 'fly') { want = this.v + h * 0.12 }
+    if (this.phase === 'mono' || (this.phase === 'done')) { want = this.endV + 45; k = 0.05 }
+    if (this.phase === 'idle') this.cam = want
+    this.cam += (want - this.cam) * k
+    this.world.scale.set(this.scale)
+    this.world.position.set(width / 2, height / 2 + this.cam * this.scale)
+    // Only draw what the camera can see.
+    const lo = this.cam - h / 2 - 260, hi = this.cam + h / 2 + 60
+    for (const t of this.tiles) t.s.visible = t.v > lo && t.v < hi
+    for (const o of this.objs) if (o.alive) o.s.visible = o.v > lo && o.v < hi
+    for (const p of this.plants) p.s.visible = -p.s.y > lo && -p.s.y < hi
+    this.badge.visible = this.phase === 'run' || this.phase === 'fly' || this.phase === 'idle' || this.phase === 'curve'
+    this.shade!.position.set(this.u, -this.v); this.shade!.scale.set((this.radius + 12) / 46); this.shade!.visible = this.phase !== 'mono'
+    if (this.mentor) {
+      this.mentor.position.set(clamp(this.u + this.radius + 34, -HALF, HALF), -this.v - 46 - this.z - Math.sin(this.time * 2.2) * 5)
+      this.mentor.zIndex = -this.v + 2; this.mentor.visible = this.phase !== 'mono'; this.mentor.alpha = this.undone ? 0.45 : 1
+    }
+    this.badge.text = this.n.toLocaleString('en')
+    this.badge.position.set(clamp(this.u, -120, 120), -this.v - this.z + this.radius * 0.7 + 30)
+    this.world.pivot.set(this.jx, this.jy)
+    const p = clamp(this.v / this.endV, 0, 1)
+    if (Math.abs(p - this.lastP) > 0.004) { this.lastP = p; this.hud() }
+  }
+  private jx = 0; private jy = 0; private lastP = -1
+  private jolt(dt: number) {
+    if (this.calm) this.shake = 0
+    this.shake = Math.max(0, this.shake - this.shake * 7 * dt - dt)
+    this.jx = (Math.random() - 0.5) * this.shake; this.jy = (Math.random() - 0.5) * this.shake
+    this.world.pivot.set(this.jx, this.jy)
+  }
+  private hud() {
+    this.onHud({ phase: this.phase, n: this.n, progress: clamp(this.v / this.endV, 0, 1), smashed: this.smashed, chain: this.chain, sum: this.sum, curve: this.curve, undo: !!this.undoable })
+  }
+}
+
+const wash = (stops: string[], stars = 0) => (k: CanvasRenderingContext2D, w: number, h: number) => {
+  const g = k.createLinearGradient(0, 0, w * 0.4, h); stops.forEach((c, i) => g.addColorStop(i / (stops.length - 1), c))
+  k.fillStyle = g; k.fillRect(0, 0, w, h)
+  const r = rng(5)
+  for (let i = 0; i < stars; i++) { k.fillStyle = `rgba(255,246,214,${0.25 + r() * 0.65})`; k.beginPath(); k.arc(r() * w, r() * h, 0.4 + r() * 1, 0, 7); k.fill() }
+}
+/** Where a run takes place. Wonders open the second and third. */
+const REGIONS: Record<Region, { road: number[]; rocks: Rock[]; sky: (k: CanvasRenderingContext2D, w: number, h: number) => void }> = {
+  coast: { road: [255, 255, 255], rocks: ['sandstone', 'geode', 'pyrite', 'obsidian', 'marble', 'basalt'], sky: sea },
+  stepwell: { road: [255, 206, 160], rocks: ['sandstone', 'pyrite', 'marble'], sky: wash(['#5B2A6E', '#C2496B', '#F08A5B']) },
+  night: { road: [150, 146, 214], rocks: ['geode', 'obsidian', 'basalt'], sky: wash(['#0B0D2E', '#1B1B57', '#3A2A78'], 150) },
+}
+// How each kind of stone looks. Colours of its chips, and of the light it throws on the ground.
+const ROCKS: Record<Rock, { chip: string; glow: string }> = {
+  basalt: { chip: STONE.basaltB, glow: STONE.basaltB }, sandstone: { chip: STONE.sand1, glow: STONE.sand1 }, marble: { chip: STONE.marble, glow: PAL.blossom },
+  geode: { chip: STONE.crystal, glow: STONE.crystal }, pyrite: { chip: STONE.pyrite, glow: STONE.pyrite }, obsidian: { chip: STONE.obsidian, glow: STONE.crystal },
+}
+/** The road's colour drifts slowly with position, so it never looks flat and never looks tiled. */
+const roadTint = (u: number, v: number, [R, G, B]: number[]) => {
+  const t = 0.5 + 0.5 * Math.sin(u * 0.016 + v * 0.011) * Math.cos(v * 0.0053 - u * 0.009), ch = (a: number, q: number) => Math.round(q * (1 - t * a))
+  return (ch(0.09, R) << 16) | (ch(0.09, G) << 8) | ch(0.05, B)
+}
+const KINDS = ['tetra', 'cube', 'octa', 'deca', 'dodeca', 'icosa']
+const RUBBLE: Rock[] = ['sandstone', 'geode', 'pyrite', 'obsidian', 'marble', 'basalt']
+const FIELD: Rock = 'marble' // pale, so the highlight on stones the curve will hit shows clearly
+/** Road tiles are solid, so no seam shows where two overlap. */
+const ground = (c: string): Thing => Object.assign(tile(c), { op: 1 })
+/** Just the top of a tile. Inner tiles need no sides, and without them neighbours join with no seam. */
+const flat = (c: string): Thing => { const t = ground(c) as unknown as { F: { n: number[] }[] }[]; return Object.assign(t.map(q => ({ ...q, F: q.F.filter(f => f.n[2] > 0.5) })), { op: 1, tile: (t as { tile?: number }).tile }) }
+const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x))
+const springy = (p: number) => 1 - Math.cos(p * Math.PI * 2.5) * Math.exp(-p * 5)
+/** Writes the gate's sum with the real count in it: "2(n + 5)" with 10 seeds becomes "2(10 + 5)". */
+const gateSum = (g: { label: string; work?: string }, n: number) => substitute(g.work ?? g.label, n)
+export const substitute = (label: string, n: number) => {
+  const s = n.toLocaleString('en')
+  if (/^[+×]/.test(label)) return `${s} ${label}`
+  return label.replace(/(\d)?n/, (_, d) => (d ? `${d} × ${s}` : s))
+}

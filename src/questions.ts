@@ -1,0 +1,204 @@
+import { CURVES, choose, makeCurve, rng, wave, type Curve, type Rng } from './math'
+import type { BuildingId } from './town'
+
+/** `why` is the worked answer. `check` tests an answer in a different way from how it was made, for the test suite. */
+type Base = { ask: string; why: string }
+export type Question =
+  | (Base & { kind: 'number'; answer: number; unit?: string; check: (x: number) => boolean })
+  | (Base & { kind: 'choice'; options: string[]; answer: number; value?: (option: string) => boolean })
+  | (Base & { kind: 'order'; items: string[]; answer: string[]; values: Record<string, number> })
+  | (Base & { kind: 'graph'; target: Curve })
+type Make = (r: Rng, level: number) => Question
+
+const int = (r: Rng, lo: number, hi: number) => lo + Math.floor(r() * (hi - lo + 1))
+const pick = <T,>(r: Rng, xs: readonly T[]) => xs[Math.floor(r() * xs.length)]
+const mix = <T,>(r: Rng, xs: readonly T[]) => { const a = [...xs]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]] } return a }
+const f = (n: number) => n.toLocaleString('en').replace('-', '−')
+const sup = (n: number) => String(n).replace(/./g, d => '⁰¹²³⁴⁵⁶⁷⁸⁹'[+d])
+const near = (a: number, b: number) => Math.abs(a - b) < 1e-6 * Math.max(1, Math.abs(b))
+/** "3x² − x + 4" from [3, −1, 4] and the powers that go with them. */
+const poly = (terms: [number, string][]) => terms.filter(([k]) => k !== 0).map(([k, x], i) => {
+  const size = Math.abs(k), body = x && size === 1 ? x : `${f(size)}${x}`
+  return i ? (k < 0 ? ` − ${body}` : ` + ${body}`) : k < 0 ? `−${body}` : body
+}).join('') || '0'
+const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a)
+const frac = (a: number, b: number) => { const g = gcd(a, b); return b / g === 1 ? String(a / g) : `${a / g}/${b / g}` }
+const val = (s: string) => { const [a, b] = s.split('/').map(Number); return b ? a / b : a }
+const number = (ask: string, answer: number, why: string, check: (x: number) => boolean, unit?: string): Question => ({ kind: 'number', ask, answer, why, check, unit })
+const choice = (r: Rng, ask: string, right: string, wrong: string[], why: string, value?: (o: string) => boolean): Question => {
+  const options = mix(r, [right, ...[...new Set(wrong)].filter(w => w !== right).slice(0, 3)])
+  return { kind: 'choice', ask, options, answer: options.indexOf(right), why, value }
+}
+const order = (r: Rng, ask: string, values: Record<string, number>, why: string): Question => {
+  const answer = Object.keys(values).sort((a, b) => values[a] - values[b])
+  let items = mix(r, answer)
+  while (items.join() === answer.join()) items = mix(r, answer)
+  return { kind: 'order', ask, items, answer, values, why }
+}
+const graph = (r: Rng, kind: Curve['kind'], why: (k: Curve) => string): Question => { const target = makeCurve(r, kind); return { kind: 'graph', ask: 'Match the dotted curve.', target, why: why(target) } }
+
+export const QUESTIONS: Record<BuildingId, Make[]> = {
+  granary: [
+    (r, l) => {
+      const [a, b] = pick(r, l === 1 ? [[1, 4], [2, 3], [3, 4], [2, 5]] : [[3, 8], [5, 6], [4, 9], [7, 12], [5, 8]]), n = b * int(r, 4, l * 12)
+      return number(`What is ${a}/${b} of ${f(n)}?`, (n / b) * a, `Split ${f(n)} into ${b} equal parts of ${f(n / b)}. Take ${a}: ${f((n / b) * a)}.`, x => x * b === n * a)
+    },
+    (r, l) => {
+      const p = pick(r, l === 1 ? [10, 20, 25, 50] : l === 2 ? [15, 30, 35, 45] : [12, 18, 32, 65]), n = 100 * int(r, 1, 3 * l), y = n + (n * p) / 100
+      return number(`A store of ${f(n)} grows by ${p}%. How many now?`, y, `${p}% of ${f(n)} is ${f((n * p) / 100)}. Add it on: ${f(y)}. In one step, that's × ${1 + p / 100}.`, x => near(x / n, 1 + p / 100))
+    },
+    (r, l) => {
+      const p = pick(r, [10, 20, 30, 50]), n = 100 * int(r, 2, 3 + 3 * l), y = (n * (100 - p) ** 2) / 1e4
+      return number(`You have ${f(n)}. You lose ${p}%, then ${p}% of what's left. How many remain?`, y, `Losing ${p}% is × ${(100 - p) / 100}. Doing it twice is × ${(100 - p) / 100}² = ${(100 - p) ** 2 / 1e4}. So ${f(n)} becomes ${f(y)}.`, x => { const once = n - (n * p) / 100; return near(x, once - (once * p) / 100) })
+    },
+    (r, l) => {
+      const p = pick(r, l < 3 ? [20, 25, 50] : [15, 35, 60]), n = 20 * int(r, 2, 6 * l), y = (n * (100 + p)) / 100
+      return number(`After growing by ${p}%, there are ${f(y)}. How many were there before?`, n, `Growing by ${p}% is × ${1 + p / 100}, so undo it: ${f(y)} ÷ ${1 + p / 100} = ${f(n)}. Taking ${p}% off ${f(y)} would remove too much.`, x => near(x + (x * p) / 100, y))
+    },
+    (r, l) => {
+      const a = int(r, 2, 12), b = int(r, 3, 9), c = int(r, 2, 8), d = int(r, 2, 5)
+      if (l === 1) return number(`${a} + ${b} × ${c} = ?`, a + b * c, `Multiply first: ${b} × ${c} = ${b * c}. Then add ${a}: ${a + b * c}.`, x => (x - a) / b === c)
+      return number(`${d}(${a} + ${b}) − ${c}² = ?`, d * (a + b) - c * c, `Brackets first: ${a + b}. The power: ${c}² = ${c * c}. Then ${d} × ${a + b} − ${c * c} = ${f(d * (a + b) - c * c)}.`, x => (x + c * c) / d - b === a)
+    },
+    (r, l) => {
+      const pool = mix(r, l === 1 ? ['1/2', '1/3', '3/4', '2/3', '1/4'] : ['3/5', '5/8', '2/3', '4/7', '5/9', '7/12', '3/4']).slice(0, l === 1 ? 3 : 4)
+      const values = Object.fromEntries(pool.map(s => [s, val(s)]))
+      return order(r, 'Put these in order, smallest first.', values, `As decimals: ${pool.slice().sort((a, b) => val(a) - val(b)).map(s => `${s} ≈ ${val(s).toFixed(2)}`).join(', ')}.`)
+    },
+  ],
+  aqueduct: [
+    (r, l) => {
+      const m = pick(r, l === 1 ? [1, 2, 3, 4] : [-4, -3, -2, 2, 3, 5]), x = int(r, l === 1 ? 0 : -4, 3), w = int(r, 2, 5), y = int(r, l === 1 ? 0 : -6, 9)
+      return number(`A channel runs from (${f(x)}, ${f(y)}) to (${f(x + w)}, ${f(y + m * w)}). What is its slope?`, m, `Slope is rise ÷ run. The rise is ${f(m * w)}, the run is ${w}, so the slope is ${f(m)}.`, s => y + s * w === y + m * w)
+    },
+    (r, l) => {
+      const a = int(r, 2, 4 * l), b = pick(r, [-9, -5, -3, 2, 4, 7]), x = int(r, l === 1 ? 2 : -5, 9)
+      return number(`y = ${poly([[a, 'x'], [b, '']])}. What is y when x = ${f(x)}?`, a * x + b, `${a} × ${f(x)} = ${f(a * x)}, then ${b < 0 ? `take away ${-b}` : `add ${b}`}: ${f(a * x + b)}.`, y => near((y - b) / a, x))
+    },
+    r => graph(r, 'line', k => `At x = 0 the line sits at ${f(k.b)}, so b = ${f(k.b)}. Each step of 1 in x changes y by ${f(k.a)}, so a = ${f(k.a)}.`),
+    (r, l) => {
+      const p = int(r, l === 1 ? 1 : -6, 5), q = int(r, p + 1, p + 7), b = -(p + q), c = p * q
+      return number(`${poly([[1, 'x²'], [b, 'x'], [c, '']])} = 0 has two solutions. What is the larger one?`, q, `Find two numbers that add to ${f(p + q)} and multiply to ${f(c)}: they are ${f(p)} and ${f(q)}. The larger is ${f(q)}.`, x => x * x + b * x + c === 0 && -b - x <= x)
+    },
+    (r, l) => {
+      const h = int(r, 1, 3 + l), k = int(r, -5, 9)
+      if (l === 1) return number(`y = (x − ${h})² + ${k + 6}. What is the smallest y can be?`, k + 6, `A square is never below 0, and it is 0 when x = ${h}. So y is at least ${k + 6}.`, y => Math.min(...Array.from({ length: 401 }, (_, i) => (i / 10 - 20 - h) ** 2 + k + 6)) === y)
+      return number(`At which x is y = ${poly([[1, 'x²'], [-2 * h, 'x'], [k, '']])} lowest?`, h, `Complete the square: y = (x − ${h})² ${k - h * h < 0 ? '−' : '+'} ${Math.abs(k - h * h)}. It is lowest when x = ${h}.`, x => [-1, 1].every(d => (x + d) ** 2 - 2 * h * (x + d) > x * x - 2 * h * x))
+    },
+    r => graph(r, 'parabola', k => `It turns at x = ${f(k.b)}, where y = ${f(k.c)}. One step either side of that, y changes by ${f(k.a)}, so a = ${f(k.a)}.`),
+  ],
+  orchard: [
+    (r, l) => {
+      const b = l === 1 ? 2 : pick(r, l === 2 ? [2, 3, 10] : [2, 3, 4, 5]), k = b === 2 ? int(r, 3, 6 + l) : int(r, 2, b === 10 ? 6 : 4), low = '₀₁₂₃₄₅₆₇₈₉', sub = String(b).replace(/./g, d => low[+d])
+      return number(`log${sub} ${f(b ** k)} = ?`, k, `It asks: ${b} to what power is ${f(b ** k)}? ${b}${sup(k)} = ${f(b ** k)}, so the answer is ${k}.`, x => b ** x === b ** k)
+    },
+    (r, l) => {
+      const s = int(r, 2, 9), k = int(r, 3, 4 + l), t = pick(r, [2, 3, 5])
+      return number(`${s} trees double every ${t} years. How many are there after ${k * t} years?`, s * 2 ** k, `${k * t} ÷ ${t} = ${k} doublings, and 2${sup(k)} = ${2 ** k}. So ${s} × ${2 ** k} = ${f(s * 2 ** k)}.`, x => { let n = s; for (let i = 0; i < k; i++) n += n; return n === x })
+    },
+    (r, l) => {
+      const p = pick(r, l === 1 ? [10, 50] : [10, 20, 30]), n = 100 * int(r, 1, 5), t = l === 3 && p === 10 ? 3 : 2, m = t === 3 ? n * 10 : n, y = Math.round(m * (1 + p / 100) ** t)
+      return number(`An orchard of ${f(m)} grows ${p}% a year. How many trees after ${t} years?`, y, `Each year is × ${1 + p / 100}. Over ${t} years: ${f(m)} × ${1 + p / 100}${sup(t)} = ${f(y)}. Growth builds on growth.`, x => { let n = m; for (let i = 0; i < t; i++) n += (n * p) / 100; return near(n, x) })
+    },
+    (r, l) => {
+      const x = int(r, 3, 6 + l), c = l === 1 ? 1 : pick(r, [3, 5, 6])
+      return number(`${c === 1 ? '' : `${c} × `}2ˣ = ${f(c * 2 ** x)}. What is x?`, x, `${c === 1 ? '' : `Divide by ${c}: 2ˣ = ${f(2 ** x)}. `}2${sup(x)} = ${f(2 ** x)}, so x = ${x}.`, y => c * 2 ** y === c * 2 ** x)
+    },
+    (r, l) => {
+      const a = int(r, 1, 5), q = pick(r, l === 1 ? [2, 3] : [3, 4, 5]), s = [0, 1, 2, 3].map(i => a * q ** i)
+      return number(`What comes next? ${s.map(f).join(', ')}, …`, a * q ** 4, `Each number is ${q} times the one before. ${f(s[3])} × ${q} = ${f(a * q ** 4)}.`, x => x / s[3] === s[3] / s[2])
+    },
+    (r, l) => {
+      const pool: [string, number][] = l === 1 ? [['2⁵', 32], ['5²', 25], ['3³', 27], ['10¹', 10], ['4³', 64]] : [['2¹⁰', 1024], ['10³', 1000], ['3⁶', 729], ['5⁴', 625], ['6⁴', 1296], ['7³', 343]]
+      const some = mix(r, pool).slice(0, l === 1 ? 3 : 4)
+      return order(r, 'Put these in order, smallest first.', Object.fromEntries(some), some.slice().sort((a, b) => a[1] - b[1]).map(([s, v]) => `${s} = ${f(v)}`).join(', ') + '.')
+    },
+  ],
+  lighthouse: [
+    (r, l) => {
+      const a = int(r, 2, 9), c = l === 1 ? 0 : pick(r, [-5, -3, 2, 4, 6]), b = pick(r, [1, 2, 3])
+      return number(`How high does y = ${a} sin(${b === 1 ? '' : b}x)${c ? (c < 0 ? ` − ${-c}` : ` + ${c}`) : ''} get?`, a + c, `Sine never goes above 1, so ${a} sin tops out at ${a}.${c ? ` Then ${c < 0 ? `take away ${-c}` : `add ${c}`}: ${a + c}.` : ''} The ${b === 1 ? 'x' : `${b}x`} inside only changes how often it gets there.`, y => near(Math.max(...Array.from({ length: 36001 }, (_, i) => a * Math.sin((b * i * Math.PI) / 18000) + c)), y))
+    },
+    (r, l) => {
+      const T: [string, string, number][] = [['sin 30°', '1/2', 0.5], ['cos 60°', '1/2', 0.5], ['sin 45°', '√2/2', Math.SQRT1_2], ['cos 30°', '√3/2', Math.sqrt(3) / 2], ['tan 45°', '1', 1], ['sin 90°', '1', 1], ['cos 90°', '0', 0]]
+      const H: [string, string, number][] = [['sin 150°', '1/2', 0.5], ['cos 120°', '−1/2', -0.5], ['cos 180°', '−1', -1], ['sin 240°', '−√3/2', -Math.sqrt(3) / 2], ['tan 135°', '−1', -1]]
+      const [q, a, v] = pick(r, l === 1 ? T : [...T, ...H, ...H]), m = q.match(/(\w+) (\d+)/)!, deg = +m[2]
+      const why = deg > 90 ? `${deg}° is ${deg > 180 ? deg - 180 : 180 - deg}° from the horizontal, so the size matches ${m[1]} ${deg > 180 ? deg - 180 : 180 - deg}°. The sign comes from which way the point sits on the circle. That gives ${a}.` : `On the unit circle, cos is how far across and sin is how far up. At ${deg}°, ${m[1]} is ${a}.`
+      return choice(r, `What is ${q}?`, a, mix(r, ['1/2', '√2/2', '√3/2', '1', '0', ...(l > 1 ? ['−1/2', '−√3/2', '−1'] : [])]), why, () => near((Math as unknown as Record<string, (x: number) => number>)[m[1]]((deg * Math.PI) / 180) + 1, v + 1))
+    },
+    r => graph(r, 'sine', k => `The middle of the wave is at ${f(k.c)}, so c = ${f(k.c)}. It swings ${Math.abs(k.a)} either side${k.a < 0 ? ' and starts downwards, so a is negative' : ''}: a = ${f(k.a)}. One full wave takes ${((2 * Math.PI) / k.b).toFixed(1)}, which gives b = ${k.b}.`),
+    (r, l) => {
+      const D: [number, string, number][] = [[180, 'π', 1], [90, 'π/2', 1 / 2], [60, 'π/3', 1 / 3], [45, 'π/4', 1 / 4], [30, 'π/6', 1 / 6], [360, '2π', 2], ...(l > 1 ? [[120, '2π/3', 2 / 3], [135, '3π/4', 3 / 4], [270, '3π/2', 3 / 2], [150, '5π/6', 5 / 6]] as [number, string, number][] : [])]
+      const [d, s, v] = pick(r, D)
+      return choice(r, `What is ${d}° in radians?`, s, mix(r, D.map(q => q[1])), `180° is π. ${d}° is ${frac(d, 180)} of that, so it is ${s}.`, () => near(d / 180, v))
+    },
+    (r, l) => {
+      const [a, b, c] = pick(r, [[3, 4, 5], [5, 12, 13], [8, 15, 17], [7, 24, 25]]), k = int(r, 1, l)
+      return r() < 0.5
+        ? number(`A beam reaches a boat ${b * k} m away from a lamp ${a * k} m up. How long is the beam, in metres?`, c * k, `The beam is the long side of a right triangle: √(${a * k}² + ${b * k}²) = √${f((c * k) ** 2)} = ${c * k}.`, x => x * x === (a * k) ** 2 + (b * k) ** 2, 'm')
+        : number(`A ${c * k} m beam reaches a boat ${b * k} m away. How high is the lamp, in metres?`, a * k, `The beam is the long side: √(${c * k}² − ${b * k}²) = √${f((a * k) ** 2)} = ${a * k}.`, x => x * x + (b * k) ** 2 === (c * k) ** 2, 'm')
+    },
+  ],
+  observatory: [
+    (r, l) => {
+      const a = int(r, 1, 2 + l), b = pick(r, [-6, -4, 2, 3, 5]), x = int(r, 1, 5)
+      if (l === 3) return number(`y = ${poly([[1, 'x³'], [b, 'x']])}. What is the slope at x = ${x}?`, 3 * x * x + b, `The derivative is ${poly([[3, 'x²'], [b, '']])}. At x = ${x} that's ${f(3 * x * x + b)}.`, s => Math.abs(((x + 1e-4) ** 3 + b * (x + 1e-4) - (x - 1e-4) ** 3 - b * (x - 1e-4)) / 2e-4 - s) < 1e-3)
+      return number(`y = ${poly([[a, 'x²'], [b, 'x']])}. What is the slope at x = ${x}?`, 2 * a * x + b, `The derivative is ${poly([[2 * a, 'x'], [b, '']])}. At x = ${x} that's ${f(2 * a * x + b)}.`, s => Math.abs((a * (x + 1e-4) ** 2 + b * (x + 1e-4) - a * (x - 1e-4) ** 2 - b * (x - 1e-4)) / 2e-4 - s) < 1e-3)
+    },
+    (r, l) => {
+      const k = int(r, 2, 4 + l), a = l === 1 ? 2 : pick(r, [2, 4, 6]), c = l === 3 ? int(r, 1, 5) : 0
+      const g = (x: number) => a * x + c, mid = Array.from({ length: 1000 }, (_, i) => (g(((i + 0.5) * k) / 1000) * k) / 1000).reduce((p, q) => p + q, 0)
+      return number(`What is the area under y = ${poly([[a, 'x'], [c, '']])} from x = 0 to x = ${k}?`, (a / 2) * k * k + c * k, `Integrate: ${poly([[a / 2, 'x²'], [c, 'x']])}. At x = ${k} that's ${f((a / 2) * k * k + c * k)}, and at 0 it's 0.`, x => near(x, mid))
+    },
+    (r, l) => {
+      const h = int(r, 1, 4 + l), a = l === 1 ? 1 : int(r, 1, 3), c = int(r, 1, 9)
+      return number(`At which x does y = ${poly([[-a, 'x²'], [2 * a * h, 'x'], [c, '']])} peak?`, h, `At the peak the slope is 0. The derivative is ${poly([[-2 * a, 'x'], [2 * a * h, '']])}, which is 0 when x = ${h}.`, x => { const y = (t: number) => -a * t * t + 2 * a * h * t; return y(x) > y(x + 0.01) && y(x) > y(x - 0.01) })
+    },
+    (r, l) => {
+      const a = int(r, 1, 1 + l), b = int(r, 1, 6), t = int(r, 1, 5)
+      return number(`A comet has travelled ${poly([[a, 't²'], [b, 't']])} km after t seconds. How fast is it going at t = ${t}, in km/s?`, 2 * a * t + b, `Speed is how quickly distance changes: ${poly([[2 * a, 't'], [b, '']])}. At t = ${t} that's ${2 * a * t + b}.`, v => { const s = (q: number) => a * q * q + b * q; return Math.abs((s(t + 1e-4) - s(t - 1e-4)) / 2e-4 - v) < 1e-3 }, 'km/s')
+    },
+    (r, l) => {
+      const n = int(r, 2, 3 + l), k = int(r, 2, 6), right = poly([[k * n, n === 2 ? 'x' : `x${sup(n - 1)}`]])
+      return choice(r, `What is the derivative of ${k}x${sup(n)}?`, right, [`${k}x${sup(n - 1)}`, `${k * n}x${sup(n)}`, `${k + n}x${sup(n - 1)}`, `${n}x${sup(n - 1)}`, `${k * n + 1}x${sup(n - 1)}`, `${k * n}x${sup(n + 1)}`].map(s => s.replace('x¹', 'x')), `Bring the power down and lower it by one: ${k} × ${n} = ${k * n}, and x${sup(n)} becomes ${n === 2 ? 'x' : `x${sup(n - 1)}`}. So ${right}.`)
+    },
+  ],
+  weatherTower: [
+    (r, l) => {
+      const t = int(r, 2, 12), ways = 6 - Math.abs(7 - t), most = l > 1 && r() < 0.5 && t < 12
+      const n = most ? Array.from({ length: 36 }, (_, i) => Math.floor(i / 6) + (i % 6) + 2).filter(s => s >= t).length : ways
+      return choice(r, `You roll two dice. What is the chance they add to ${most ? `${t} or more` : t}?`, frac(n, 36), [frac(n + 1, 36), frac(Math.max(1, n - 1), 36), '1/11', '1/2', '1/4', frac(n, 72)], `There are 36 equally likely rolls, and ${n} of them ${n === 1 ? 'adds' : 'add'} to ${most ? `${t} or more` : t}. ${n}/36 = ${frac(n, 36)}.`, o => near(val(o) * 36, Array.from({ length: 36 }, (_, i) => Math.floor(i / 6) + (i % 6) + 2).filter(s => (most ? s >= t : s === t)).length))
+    },
+    (r, l) => {
+      const n = int(r, 4, 5 + l), k = int(r, 2, l === 1 ? 2 : 3), v = choose(n, k)
+      return number(`How many ways can you choose ${k} clouds from ${n}?`, v, k === 2 ? `There are ${n} for the first and ${n - 1} for the second. Order doesn't matter, so halve it: ${n} × ${n - 1} ÷ 2 = ${v}.` : `${n} × ${n - 1} × ${n - 2} ways in order, and each group is counted 6 times: ${n * (n - 1) * (n - 2)} ÷ 6 = ${v}.`, x => { let c = 0; for (let m = 0; m < 1 << n; m++) if (m.toString(2).replace(/0/g, '').length === k) c++; return c === x })
+    },
+    (r, l) => {
+      const p = pick(r, [10, 20, 25, 40, 50]), a = 20 * int(r, 1, 4 * l), b = l === 1 ? 0 : 20 * int(r, 1, 4), y = (p * a + (100 - p) * b) / 100
+      return number(`There's a ${p}% chance of ${a} mm of rain, and ${b ? `${b} mm` : 'none'} otherwise. How much do you expect on average, in mm?`, y, `Weight each by its chance: ${p / 100} × ${a}${b ? ` + ${(100 - p) / 100} × ${b}` : ''} = ${y}.`, x => near(100 * x, Array.from({ length: 100 }, (_, i) => (i < p ? a : b)).reduce((q, s) => q + s, 0)), 'mm')
+    },
+    (r, l) => {
+      const [a, b, c] = pick(r, [[3, 4, 5], [6, 8, 10], [5, 12, 13], [8, 15, 17]]), sx = l > 1 && r() < 0.5 ? -1 : 1
+      return number(`The wind blows as the vector (${f(a * sx)}, ${b}). How strong is it?`, c, `Its length is √(${a}² + ${b}²) = √${c * c} = ${c}.`, x => near(Math.hypot(a * sx, b), x))
+    },
+    (r, l) => {
+      const [a, b, c, d] = [0, 0, 0, 0].map(() => int(r, l === 1 ? 0 : -2, 4)), x = int(r, 1, 5), y = int(r, 1, 5), top = r() < 0.5, [p, q] = top ? [a, b] : [c, d]
+      return number(`The matrix with rows (${f(a)}, ${f(b)}) and (${f(c)}, ${f(d)}) acts on (${x}, ${y}). What is the ${top ? 'first' : 'second'} number of the result?`, p * x + q * y, `Use the ${top ? 'first' : 'second'} row: ${f(p)} × ${x} + ${f(q)} × ${y} = ${f(p * x + q * y)}.`, v => [[a, b], [c, d]].map(w => w[0] * x + w[1] * y)[top ? 0 : 1] === v)
+    },
+  ],
+}
+
+/** A question for a building. `skip` is the template just used, so two in a row are never alike. */
+export const ask = (id: BuildingId, level: number, seed: number, skip = -1): { q: Question; template: number } => {
+  const r = rng(seed), all = QUESTIONS[id].map((_, i) => i).filter(i => i !== skip), template = pick(r, all)
+  return { q: QUESTIONS[id][template](r, level), template }
+}
+export type Answer = number | string[] | Curve
+export const isRight = (q: Question, a: Answer): boolean => {
+  if (q.kind === 'number') return typeof a === 'number' && near(a, q.answer)
+  if (q.kind === 'choice') return a === q.answer
+  if (q.kind === 'order') return Array.isArray(a) && a.join('|') === q.answer.join('|')
+  const k = a as Curve
+  return Array.from({ length: 17 }, (_, i) => i / 2).every(x => Math.abs(wave(k, x) - wave(q.target, x)) < 0.12)
+}
+export const answerText = (q: Question) => q.kind === 'number' ? `${f(q.answer)}${q.unit ? ` ${q.unit}` : ''}` : q.kind === 'choice' ? q.options[q.answer] : q.kind === 'order' ? q.answer.join(', ') : CURVES[q.target.kind].text(q.target)

@@ -1,0 +1,16 @@
+<!DOCTYPE html><style>body{margin:0}canvas{display:block}</style><canvas id="c"></canvas>
+<script type="module">
+import { glassSprite, pool, sea } from '/src/kit/iso-glass.js'
+import { polyhedron } from '/src/kit/iso-stones.js'
+const q = new URLSearchParams(location.search), S = +q.get('size') || 512, k = +q.get('scale') || 1
+const c = document.getElementById('c'), x = c.getContext('2d'); c.width = c.height = S
+x.save(); x.scale(S / 215, S / 215); sea(x, 215, 215); x.restore()
+const put = (kind, r, dx, dy, glow) => {
+  const U = 64, g = glassSprite(polyhedron(kind, r), { U, dpr: 4 }), f = (S / 256) * k
+  x.save(); x.translate(S / 2 + dx * f, S / 2 + dy * f); x.scale(f, f)
+  pool(x, 0, 2, r * 85, '#1d1a3b', .4); pool(x, 6, 6, r * 75, glow, .45)
+  x.drawImage(g.canvas, g.x, g.y, g.w, g.h); x.restore()
+}
+put('octa', .42, -58, 2, '#ff6fa5'); put('cube', .4, 62, 8, '#ff8f3f'); put('tetra', 1.02, 0, 62, '#ffc61a')
+document.title = 'ready'
+</script>

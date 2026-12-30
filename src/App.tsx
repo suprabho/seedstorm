@@ -1,0 +1,229 @@
+import { ArrowClockwise, ArrowCounterClockwise, ArrowRight, Buildings, House, PaperPlaneTilt, Pause, Play, Shuffle, SpeakerHigh, SpeakerSlash } from '@phosphor-icons/react'
+import { useEffect, useRef, useState } from 'react'
+import { Game, type Hud, type Region, type Result } from './engine'
+import { CURVES, makeRoad, type Barrier, type Curve, type Kit, type Road, type Step } from './math'
+import { Quiz, Sliders } from './Quiz'
+import { clean, empty, freeLand, fromBackup, isBuilt, toBackup, useSave, type PlotId, type Save } from './save'
+import { setMuted, sfx, wake } from './sound'
+import { Town, nameOf, regionsOf } from './TownScreen'
+import { BUILDINGS, WONDERS, kitFor } from './town'
+import { Big, Plain, Round, Sheet, fmt } from './ui'
+
+const newSeed = () => 1 + Math.floor(Math.random() * 1e6)
+/** What the road may use now. A building raised in the last two runs is favoured, so its math turns up. */
+const kitOf = (s: Save): Kit => {
+  const built = BUILDINGS.filter(b => isBuilt(s, b.id)).map(b => b.id)
+  return kitFor(built, built.filter(id => s.runs - s.raised[id]! < 2))
+}
+const tripOf = (s: Save, region: Region) => ({ region, mentor: isBuilt(s, 'library'), petals: isBuilt(s, 'garden') })
+const RULES: Record<Barrier['kind'], [string, string]> = {
+  basalt: ['Basalt', 'takes the number on it.'],
+  marble: ['Marble', 'takes a fraction of your count.'],
+  geode: ['Geode', 'is free if your count divides exactly. If not, it takes the number.'],
+  sandstone: ['Sandstone', 'takes a percentage, then the same percentage of what is left.'],
+  pyrite: ['Pyrite', 'takes a square number.'],
+  ice: ['Ice', 'takes a multiple of a logarithm. log₂ 64 is 6, because 2⁶ is 64.'],
+  obsidian: ['Obsidian', 'is free if your count is prime. If not, it takes the number.'],
+}
+
+export function App() {
+  const host = useRef<HTMLDivElement>(null), game = useRef<Game | null>(null)
+  const { save, update, put, place } = useSave()
+  const latest = useRef(save); latest.current = save
+  const [view, setView] = useState<'town' | 'road'>(() => (save.runs || save.claimed.length ? 'town' : 'road'))
+  const touched = useRef(false)
+  const [plot, setPlot] = useState<PlotId | null>(null)
+  const [fresh, setFresh] = useState<PlotId | null>(null)
+  const [region, setRegion] = useState<Region>('coast')
+  const [road, setRoad] = useState<Road>(() => makeRoad(newSeed(), kitOf(save)))
+  const [hud, setHud] = useState<Hud | null>(null)
+  const [result, setResult] = useState<Result | null>(null)
+  const [paused, setPaused] = useState(false)
+  const [settings, setSettings] = useState(false)
+  const [broken, setBroken] = useState(false)
+
+  useEffect(() => {
+    const g = new Game()
+    let gone = false
+    g.onHud = setHud
+    g.onDone = r => { setResult(r); update(s => ({ ...s, land: s.land + r.cleared, runs: s.runs + 1, wins: s.wins + (r.won ? 1 : 0) })) }
+    g.init(host.current!).then(() => {
+      if (gone) { g.destroy(); return }
+      game.current = g; (window as unknown as { seedstorm: Game }).seedstorm = g
+      g.load(road)
+    }).catch(e => { console.error(e); setBroken(true) })
+    const hide = () => { if (document.hidden && g.phase === 'run') pause(true) }
+    document.addEventListener('visibilitychange', hide)
+    return () => { gone = true; document.removeEventListener('visibilitychange', hide); if (game.current === g) { g.destroy(); game.current = null } }
+  }, [])
+  useEffect(() => { setMuted(save.mute) }, [save.mute])
+  // The road rests while the town covers it.
+  useEffect(() => { game.current?.rest(view === 'town') }, [view, !!hud])
+  // If a saved town arrives from the account before anything has been played, open it.
+  useEffect(() => { if (!touched.current && (save.runs || save.claimed.length)) setView('town') }, [save.runs, save.claimed.length])
+
+  const pause = (p: boolean) => { setPaused(p); if (game.current) game.current.paused = p }
+  const begin = (r: Road) => {
+    touched.current = true; wake(); setRoad(r); setResult(null); setPlot(null); setView('road'); pause(false)
+    const g = game.current!; g.rest(false); g.load(r, tripOf(latest.current, regionsOf(latest.current).includes(region) ? region : 'coast')); g.start()
+  }
+  const another = () => begin(makeRoad(newSeed(), kitOf(latest.current)))
+  const town = () => { touched.current = true; pause(false); setResult(null); setPlot(null); setView('town') }
+  const study = (id: PlotId) => {
+    wake(); touched.current = true; setFresh(null); setPlot(id)
+    update(s => (s.claimed.includes(id) ? s : { ...s, claimed: [...s.claimed, id] }))
+  }
+  const mute = () => update(s => ({ ...s, mute: !s.mute }))
+  const phase = hud?.phase ?? 'idle'
+  const playing = view === 'road' && phase !== 'idle' && !result
+
+  return (
+    <main className="relative mx-auto h-full w-full overflow-hidden min-[520px]:max-h-[900px] min-[520px]:max-w-[430px] font-sans text-white">
+      <div ref={host} className="absolute inset-0" />
+
+      {playing && hud && (
+        <header className="pointer-events-none absolute inset-x-0 top-0 mx-auto flex max-w-xl items-start gap-3 p-3 pt-[max(.75rem,var(--sat))]">
+          <div className="mt-4 h-3 flex-1 overflow-hidden rounded-full border border-white/30 bg-ink/50" role="progressbar" aria-label="Progress along the road" aria-valuenow={Math.round(hud.progress * 100)}>
+            <div className="h-full rounded-full gold" style={{ width: `${hud.progress * 100}%` }} />
+          </div>
+          <Round label={save.mute ? 'Turn sound on' : 'Turn sound off'} onClick={mute}>{save.mute ? <SpeakerSlash weight="bold" /> : <SpeakerHigh weight="bold" />}</Round>
+          <Round label="Pause" onClick={() => pause(true)}><Pause weight="fill" /></Round>
+        </header>
+      )}
+
+      {playing && hud?.sum && phase === 'run' && (
+        <p key={hud.sum.id} aria-live="polite" className={`sum pointer-events-none absolute inset-x-0 bottom-[calc(5rem+var(--sab))] mx-auto w-fit max-w-[94%] rounded-xl px-5 py-2 text-center text-2xl font-bold text-white pill ${hud.sum.up ? '' : 'pill-less'}`}>{hud.sum.text}</p>
+      )}
+      {playing && hud && hud.chain >= 5 && (phase === 'run' || phase === 'fly') && (
+        <p className="pointer-events-none absolute bottom-[calc(1.25rem+var(--sab))] left-4 rounded-lg bg-[linear-gradient(#ff7a60,#d62463)] px-3 text-2xl font-bold text-white">{hud.chain} in a row</p>
+      )}
+      {playing && hud?.undo && phase === 'run' && (
+        <button onClick={() => game.current?.undo()} className="absolute right-3 bottom-[calc(1rem+var(--sab))] flex h-12 cursor-pointer items-center gap-2 rounded-full gold px-4 text-lg font-bold text-ink"><ArrowCounterClockwise weight="bold" /> Undo gate</button>
+      )}
+
+      {view === 'road' && phase === 'idle' && !result && (
+        <section className="absolute inset-x-0 bottom-0 mx-auto max-w-xl glass rounded-t-3xl px-6 pt-6 pb-[max(2rem,calc(var(--sab)+.5rem))]">
+          <h1 className="text-5xl leading-none font-bold">Seedstorm</h1>
+          <p className="mt-3 text-lg leading-snug">Grow your swarm through the gates, then bring down the Monolith. It takes <b>{fmt(road.monolith)}</b> shapes. You have {road.start}.</p>
+          <ul className="mt-3 space-y-1 text-lg leading-snug">
+            <li>Drag anywhere, or use the arrow keys, to steer.</li>
+            <li>In a gate, <b>n</b> is the number of shapes you have.</li>
+            <li>Stones cost shapes, so break the cheapest. A geode is free if your count divides exactly.</li>
+            <li>The land you clear is where you build your town.</li>
+          </ul>
+          {broken
+            ? <p className="mt-5 rounded-xl bg-white/15 p-4 text-lg">This browser couldn't start the graphics. Try opening the page in another browser.</p>
+            : <Big onClick={() => begin(road)} disabled={!hud}><Play weight="fill" /> {hud ? 'Play' : 'Loading'}</Big>}
+        </section>
+      )}
+
+      {playing && phase === 'curve' && hud && <CurvePanel curve={hud.curve} onChange={k => { game.current?.setCurve(k); sfx.tick() }} onLaunch={() => { wake(); game.current?.launch() }} />}
+
+      {view === 'road' && paused && (
+        <div className="absolute inset-0 grid place-items-center overflow-y-auto bg-ink/30 p-6">
+          <div className="w-full max-w-sm glass rounded-3xl p-6">
+            <h2 className="text-4xl font-bold">Paused</h2>
+            <Big onClick={() => pause(false)}><Play weight="fill" /> Keep going</Big>
+            <Plain onClick={() => begin(road)}><ArrowClockwise weight="bold" /> Restart this road</Plain>
+            {save.runs > 0 && <Plain onClick={town}><House weight="fill" /> Back to town</Plain>}
+            <details className="mt-3">
+              <summary className="cursor-pointer py-2 text-xl font-bold">What the stones do</summary>
+              <ul className="space-y-2 text-lg leading-snug">{kitOf(save).stones.map(k => <li key={k}><b>{RULES[k][0]}</b> {RULES[k][1]}</li>)}</ul>
+            </details>
+          </div>
+        </div>
+      )}
+
+      {view === 'road' && result && <Results result={result} road={road} save={save} again={() => begin(road)} fresh={another} town={town} />}
+
+      {view === 'town' && !plot && <Town save={save} fresh={fresh} region={region} setRegion={setRegion} run={another} study={study} settings={() => setSettings(true)} ready={!!hud} />}
+      {view === 'town' && plot && <Quiz key={plot} id={plot} save={save} update={update} leave={() => setPlot(null)} run={another} raised={setFresh} />}
+      {settings && <Settings save={save} place={place} mute={mute} put={put} close={() => setSettings(false)} />}
+    </main>
+  )
+}
+
+function CurvePanel({ curve, onChange, onLaunch }: { curve: Curve; onChange: (c: Curve) => void; onLaunch: () => void }) {
+  return (
+    <section className="absolute inset-x-0 bottom-0 mx-auto max-w-xl glass rounded-t-3xl px-5 pt-4 pb-[max(1.25rem,calc(var(--sab)+.5rem))]">
+      <h2 className="text-center text-2xl font-bold tabular-nums">{CURVES[curve.kind].text(curve)}</h2>
+      <p className="mb-1 text-center text-[#cfcaf0]">Shape the curve to hit the most stones.</p>
+      <Sliders curve={curve} onChange={onChange} />
+      <Big onClick={onLaunch}><PaperPlaneTilt weight="fill" /> Launch</Big>
+    </section>
+  )
+}
+
+function Settings({ save, place, mute, put, close }: { save: Save; place: string; mute: () => void; put: (s: Save) => void; close: () => void }) {
+  const [text, setText] = useState(''), [note, setNote] = useState(''), [sure, setSure] = useState(false)
+  const restore = () => { const s = fromBackup(text); if (!s) { setNote("That isn't a backup from this game. Copy the whole text and try again."); return } put(clean({ ...s, since: Date.now() })!); setNote('Your town is back.'); setText('') }
+  return (
+    <Sheet title="Settings" close={close}>
+      <p className="mt-3 text-lg leading-snug">{place === 'account' ? 'Your town is saved to your account, and only you can see it.' : place === 'device' ? 'Your town is saved in this browser, on this device.' : "This browser isn't letting the game save. Keep a backup below."}</p>
+      <p className="mt-1 text-lg">{fmt(save.runs)} {save.runs === 1 ? 'run' : 'runs'}, {fmt(save.wins)} {save.wins === 1 ? 'Monolith' : 'Monoliths'} down, {fmt(save.land)} land cleared.</p>
+      <Plain onClick={mute} className="bg-white/12">{save.mute ? <><SpeakerSlash weight="bold" /> Turn sound on</> : <><SpeakerHigh weight="bold" /> Turn sound off</>}</Plain>
+      <details className="mt-3">
+        <summary className="cursor-pointer py-2 text-xl font-bold">Backup</summary>
+        <label className="block text-lg">Copy this somewhere safe:
+          <textarea id="backup" readOnly rows={3} value={toBackup(save)} onFocus={e => e.target.select()} className="mt-1 w-full rounded-xl bg-ink/60 p-3 text-base break-all select-text" /></label>
+        <label className="mt-2 block text-lg">Or paste one to bring a town back. It replaces this one:
+          <textarea id="restore" rows={2} value={text} onChange={e => setText(e.target.value)} className="mt-1 w-full rounded-xl bg-ink/60 p-3 text-base break-all select-text" /></label>
+        <Plain onClick={restore} disabled={!text.trim()} className="bg-white/12 disabled:opacity-45">Bring it back</Plain>
+        {note && <p role="status" className="mt-2 text-lg">{note}</p>}
+      </details>
+      {sure
+        ? <div className="mt-3 rounded-2xl bg-ink/50 p-4"><p className="text-lg leading-snug">This clears your land, buildings and Wonders for good.</p>
+            <Plain className="bg-[#c22a55]" onClick={() => { put(empty(Date.now())); setSure(false); close() }}>Clear everything</Plain><Plain onClick={() => setSure(false)}>Keep my town</Plain></div>
+        : <Plain onClick={() => setSure(true)}>Start over</Plain>}
+    </Sheet>
+  )
+}
+
+function Results({ result, road, save, again, fresh, town }: { result: Result; road: Road; save: Save; again: () => void; fresh: () => void; town: () => void }) {
+  const { won, n } = result, free = freeLand(save)
+  const ready = [...BUILDINGS, ...WONDERS].find(p => !isBuilt(save, p.id) && (save.claimed.includes(p.id) || p.land <= free))
+  const Main = ready ? Plain : Big
+  return (
+    <section className="absolute inset-0 overflow-y-auto bg-ink/20">
+      <div className="mx-auto mt-28 min-h-[calc(100%-7rem)] max-w-xl glass rounded-t-3xl px-6 pt-6 pb-[calc(2.5rem+var(--sab))]">
+        <h2 className="text-4xl leading-none font-bold">{won ? 'The Monolith fell' : 'The Monolith held'}</h2>
+        <p className="mt-2 text-lg leading-snug">You brought <b>{fmt(n)}</b> shapes. It needed {fmt(road.monolith)}. You smashed {result.smashed} stones.</p>
+        <p className="mt-3 rounded-2xl bg-white/14 px-4 py-2 text-xl"><b>+{fmt(result.cleared)} land.</b> You have {fmt(free)} to build on.</p>
+        <Bars mine={n} need={road.monolith} best={road.bestCount} />
+        {ready && <Big onClick={town}><Buildings weight="fill" /> Build the {nameOf(ready.id)}</Big>}
+        <Main onClick={won ? fresh : again}>{won ? <><Shuffle weight="bold" /> New road</> : <><ArrowClockwise weight="bold" /> Try this road again</>}</Main>
+        <Plain onClick={won ? again : fresh}>{won ? <><ArrowClockwise weight="bold" /> Same road again</> : <><Shuffle weight="bold" /> New road</>}</Plain>
+        {!ready && <Plain onClick={town}><House weight="fill" /> Go to town</Plain>}
+        <details className="mt-5">
+          <summary className="cursor-pointer py-2 text-xl font-bold">Compare with the best route</summary>
+          <div className="mt-2 grid grid-cols-2 gap-4">
+            <Route title="Yours" steps={result.steps} />
+            <Route title="Best" steps={road.best} />
+          </div>
+        </details>
+      </div>
+    </section>
+  )
+}
+function Bars({ mine, need, best }: { mine: number; need: number; best: number }) {
+  const max = Math.max(mine, best)
+  return (
+    <div className="mt-4 space-y-2 text-lg">
+      {([['You', mine, 'gold'], ['Monolith', need, 'bg-[linear-gradient(#e6e3f7,#a7a9d4)]'], ['Best', best, 'bg-[linear-gradient(#74e3a4,#0b8c93)]']] as const).map(([k, v, c]) => (
+        <div key={k} className="grid grid-cols-[5.5rem_1fr_4.5rem] items-center gap-2">
+          <span>{k}</span><span className={`block h-5 rounded ${c}`} style={{ width: `${Math.max(2, (v / max) * 100)}%` }} /><b className="text-right tabular-nums">{fmt(v)}</b>
+        </div>
+      ))}
+    </div>
+  )
+}
+function Route({ title, steps }: { title: string; steps: Step[] }) {
+  return (
+    <div>
+      <h3 className="text-lg font-bold">{title}</h3>
+      <ol className="mt-1 space-y-1">
+        {steps.map((s, i) => <li key={i} className="flex flex-wrap items-center gap-x-1.5"><span>{s.label}</span><ArrowRight aria-hidden className="text-[#a9a3dc]" /><b className="tabular-nums">{fmt(s.after)}</b></li>)}
+      </ol>
+    </div>
+  )
+}
