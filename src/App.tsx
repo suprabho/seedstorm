@@ -1,11 +1,11 @@
-import { ArrowClockwise, ArrowCounterClockwise, ArrowRight, Buildings, House, PaperPlaneTilt, Pause, Play, Shuffle, SpeakerHigh, SpeakerSlash } from '@phosphor-icons/react'
+import { ArrowClockwise, ArrowCounterClockwise, ArrowRight, Buildings, Check, CheckCircle, House, PaperPlaneTilt, Pause, Play, Shuffle, SpeakerHigh, SpeakerSlash, X, XCircle } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
 import { Game, type Hud, type Region, type Result } from './engine'
 import { dropRun, guardBack, keepRun, keptRun } from './leave'
 import { CURVES, halfWidth, launchFrom, type Barrier, type Curve, type Kit, type Road, type Step } from './math'
 import { WorldMap } from './MapScreen'
 import { Quiz, Sliders } from './Quiz'
-import { PRACTICE, fullRoad, makePractice, nextStep, practiceOf } from './practice'
+import { PRACTICE, fullRoad, makePractice, nextStep, practiceOf, type Verdict } from './practice'
 import { clean, empty, freeLand, fromBackup, isBuilt, played, toBackup, useSave, type PlotId, type Save } from './save'
 import { setMuted, sfx, wake } from './sound'
 import { Lesson, StepsMenu } from './Steps'
@@ -111,10 +111,11 @@ export function App() {
         </header>
       )}
 
-      {playing && hud?.sum && phase === 'run' && (
+      {playing && hud?.verdict && <Judged key={hud.verdict.rows.map(r => r.text).join()} verdict={hud.verdict} raised={hud.undo && phase === 'run'} />}
+      {playing && hud?.sum && !hud.verdict && phase === 'run' && (
         <p key={hud.sum.id} aria-live="polite" className={`sum pointer-events-none absolute inset-x-0 bottom-[calc(5rem+var(--sab))] mx-auto w-fit max-w-[94%] rounded-xl px-5 py-2 text-center text-2xl font-bold text-white pill ${hud.sum.up ? '' : 'pill-less'}`}>{hud.sum.text}</p>
       )}
-      {playing && hud && hud.chain >= 5 && (phase === 'run' || phase === 'fly') && (
+      {playing && hud && !hud.verdict && hud.chain >= 5 && (phase === 'run' || phase === 'fly') && (
         <p className="pointer-events-none absolute bottom-[calc(1.25rem+var(--sab))] left-4 rounded-lg bg-[linear-gradient(#ff7a60,#d62463)] px-3 text-2xl font-bold text-white">{hud.chain} in a row</p>
       )}
       {playing && hud?.undo && phase === 'run' && (
@@ -142,7 +143,7 @@ export function App() {
         </section>
       )}
 
-      {playing && phase === 'curve' && hud && <CurvePanel curve={hud.curve} from={hud.from} n={hud.n} onChange={k => { game.current?.setCurve(k); sfx.tick() }} onLaunch={() => { wake(); game.current?.launch() }} />}
+      {playing && phase === 'curve' && hud && !hud.verdict && <CurvePanel curve={hud.curve} from={hud.from} n={hud.n} onChange={k => { game.current?.setCurve(k); sfx.tick() }} onLaunch={() => { wake(); game.current?.launch() }} />}
 
       {view === 'road' && paused && (
         <div className="absolute inset-0 grid place-items-center overflow-y-auto bg-ink/30 p-6">
@@ -168,6 +169,23 @@ export function App() {
       {back > 0 && <p role="status" className="pointer-events-none absolute inset-x-0 top-[calc(4.5rem+var(--sat))] z-40 mx-auto w-fit max-w-[94%] rounded-xl px-5 py-2 text-center text-lg font-semibold text-white pill">{paused ? 'Your run is safe. ' : ''}Go back again to leave.</p>}
       {settings && <Settings save={save} place={place} mute={mute} put={put} close={() => setSettings(false)} />}
     </main>
+  )
+}
+
+/** Practice only: what each option would have given, with the right one in green. */
+function Judged({ verdict: { ok, title, rows, note }, raised }: { verdict: Verdict; raised: boolean }) {
+  return (
+    <section role="status" className={`pointer-events-none absolute inset-x-3 mx-auto max-w-md rounded-3xl p-3 pill ${raised ? 'bottom-[calc(5rem+var(--sab))]' : 'bottom-[calc(1rem+var(--sab))]'}`}>
+      <h2 className={`flex items-center gap-2 px-1 text-2xl leading-tight font-bold ${ok ? 'text-[#7df0b4]' : 'text-[#ffb3c8]'}`}>{ok ? <CheckCircle weight="fill" /> : <XCircle weight="fill" />} {title}</h2>
+      <ul className="mt-2 space-y-1.5">
+        {rows.map((r, i) => (
+          <li key={i} className={`flex items-center gap-2 rounded-xl px-3 py-1.5 text-xl leading-tight font-semibold ${r.right ? 'bg-[#0b7a4f]' : r.mine ? 'bg-[#b01f52]' : 'bg-white/12'}`}>
+            {r.right ? <Check weight="bold" aria-label="Right" className="shrink-0" /> : <X weight="bold" aria-label="Wrong" className="shrink-0" />}<span className="flex-1">{r.text}</span>{r.mine && <span className="shrink-0 text-base font-normal">Yours</span>}
+          </li>
+        ))}
+      </ul>
+      {note && <p className="mt-2 px-1 text-lg leading-snug">{note}</p>}
+    </section>
   )
 }
 
