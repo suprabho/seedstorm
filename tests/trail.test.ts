@@ -1,12 +1,28 @@
 import { expect, it } from 'vitest'
-import { empty } from '../src/save'
+import { PRACTICE } from '../src/practice'
+import { empty, type Save } from '../src/save'
 import { placeOf, stepsTo } from '../src/Trail'
-const town = { ...empty(), land: 2000, claimed: ['granary' as const, 'aqueduct' as const], right: { granary: 3, aqueduct: 2 }, raised: { granary: 1 } }
-it('counts the steps to a building', () => {
-  expect(stepsTo(town, 0)).toEqual({ of: 4, done: 4, now: -1 }) // built
-  expect(stepsTo(town, 1)).toEqual({ of: 4, done: 3, now: 3 }) // one question left
-  expect(stepsTo(town, 2)).toEqual({ of: 4, done: 0, now: 0 }) // land is free for it
-  expect(stepsTo(town, 5)).toEqual({ of: 4, done: 0, now: -1 }) // not enough land yet
-  expect(stepsTo(town, 6).of).toBe(7)
+const all = PRACTICE.coast.map(p => p.id)
+/** One letter for each step: x done, > next, . later. */
+const look = (s: Save, i: number, region?: 'coast' | 'stepwell') => stepsTo(s, i, region).map(q => (q.done ? 'x' : q.now ? '>' : '.')).join('')
+const nexts = (s: Save) => placeOf.flatMap((_, i) => stepsTo(s, i)).filter(q => q.now).length
+it('starts at the first practice step', () => { expect(look(empty(), 0)).toBe('>........'); expect(look(empty(), 1)).toBe('....'); expect(nexts(empty())).toBe(1) })
+it('ticks practice steps in any order', () => expect(look({ ...empty(), practised: [all[0], all[2]] }, 0)).toBe('x>x......'))
+it('ticks practice and land that are done before anything is built', () => {
+  const s = { ...empty(), land: 3781, practised: all }
+  expect(look(s, 0)).toBe('xxxxxx>..')
+  expect(look(s, 1)).toBe('x...')
+  expect(look({ ...s, land: 100 }, 0)).toBe('xxxxx>...')
+  expect(nexts(s)).toBe(1)
+})
+it('follows the questions answered', () => {
+  const s: Save = { ...empty(), land: 2000, practised: all, claimed: ['granary', 'aqueduct'], right: { granary: 3, aqueduct: 2 }, raised: { granary: 1 } }
+  expect(look(s, 0)).toBe('xxxxxxxxx')
+  expect(look(s, 1)).toBe('xxx>')
+  expect(look(s, 2)).toBe('x...')
+  expect(look(s, 5)).toBe('....')
+  expect(stepsTo(s, 6).length).toBe(7)
+  expect(look({ ...s, practised: [] }, 0)).toBe('>....xxxx') // a building never ticks practice that was skipped
+  expect(look({ ...s, practised: [] }, 1, 'stepwell')).toBe('xxx>')
 })
 it('leaves room for every step', () => { for (let i = 1; i < placeOf.length; i++) expect(placeOf[i].top - placeOf[i - 1].top).toBeGreaterThan(160) })

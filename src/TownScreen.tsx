@@ -36,7 +36,7 @@ export function Town({ save, fresh, region, setRegion, run, practise, study, set
       <canvas ref={back} aria-hidden className="absolute inset-0 size-full" />
       <div ref={list} className="absolute inset-0 isolate overflow-x-hidden overflow-y-auto pt-[max(.75rem,var(--sat))] pb-[calc(18rem+var(--sab))]">
         <div className="relative mx-auto w-[360px]" style={{ height: TOWN_HEIGHT }}>
-          {PLOTS.map((p, i) => <Trail key={p.id} i={i} save={save} go={(id, next) => { if (next && save.claimed.includes(id)) study(id); else setOpen(id) }} />)}
+          {PLOTS.map((p, i) => <Trail key={p.id} i={i} save={save} region={region} ready={ready} practise={practise} go={(id, next) => { if (next && save.claimed.includes(id)) study(id); else setOpen(id) }} />)}
           {PLOTS.map((p, i) => {
             const built = isBuilt(save, p.id), begun = save.claimed.includes(p.id), dim = isDim(save, p.id), can = begun || free >= p.land
             return (

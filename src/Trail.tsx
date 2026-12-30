@@ -1,8 +1,10 @@
-import { Check, Plant } from '@phosphor-icons/react'
+import { Check, Plant, Question } from '@phosphor-icons/react'
 import { useEffect, useRef } from 'react'
+import type { Region } from './engine'
 import { glassSprite, pool } from './kit/iso-glass.js'
 import { PAL, tile } from './kit/iso-kit.js'
 import { DPR, PLOT, made } from './Plot'
+import { PRACTICE, nextStep, practiceOf } from './practice'
 import { FACTS_NEEDED, NEED, freeLand, isBuilt, type PlotId, type Save } from './save'
 import { BUILDINGS, WONDERS } from './town'
 import { fmt } from './ui'
@@ -13,29 +15,47 @@ const EVERY = 28, STONE = 23, LEAVE = { x: 56, y: 49 }, MEET = { x: 64, y: 36 }
 // The Stepwell is wider than its plot, so the path stops a little sooner.
 const meetY = (i: number) => MEET.y + (PLOTS[i].id === 'stepwell' ? 18 : 0)
 const needOf = (i: number) => (i < BUILDINGS.length ? NEED : FACTS_NEEDED)
+/** The Coast's practice steps lead to the first building, so the way there is longer. */
+const practiceOn = (i: number) => (i ? [] : PRACTICE.coast)
 /** Which side of the town a building stands on, and how far down. Wonders ask more questions, so the way to them is longer. */
-export const placeOf = PLOTS.reduce<{ x: number; top: number }[]>((out, _, i) => [...out, { x: i % 2 ? 92 : 268, top: i ? out[i - 1].top + LEAVE.y + needOf(i) * EVERY + meetY(i) : 34 }], [])
+export const placeOf = PLOTS.reduce<{ x: number; top: number }[]>((out, _, i) => [...out, { x: i % 2 ? 92 : 268, top: i ? out[i - 1].top + LEAVE.y + needOf(i) * EVERY + meetY(i) : 34 + practiceOn(0).length * EVERY }], [])
 export const TOWN_HEIGHT = placeOf[placeOf.length - 1].top + 264
 
-/** What it takes to raise a building: clear its land, then answer its questions. `now` is the step to take next, or -1. */
-export const stepsTo = (s: Save, i: number) => {
-  const p = PLOTS[i], need = needOf(i), begun = s.claimed.includes(p.id)
+/** The building the town points to: the first one begun or affordable, or else the first one not built. */
+const aimOf = (s: Save) => {
+  const left = PLOTS.filter(p => !isBuilt(s, p.id))
+  return left.find(p => s.claimed.includes(p.id) || p.land <= freeLand(s)) ?? left[0]
+}
+export type Step = { kind: 'practice' | 'land' | 'question'; n: number; id?: string; done: boolean; now: boolean }
+/**
+ * The way to a building: any practice steps, then enough land, then its questions. Each is done only when the player has really done it.
+ * One step in the whole town is `now`, and it is the one the panel below the town offers.
+ */
+export const stepsTo = (s: Save, i: number, region: Region = 'coast'): Step[] => {
+  const p = PLOTS[i], built = isBuilt(s, p.id), next = region === 'coast' ? nextStep(s.practised, 'coast')?.id : undefined
   const right = i < BUILDINGS.length ? s.right[p.id as keyof Save['right']] ?? 0 : s.facts[p.id as keyof Save['facts']]?.length ?? 0
-  const done = isBuilt(s, p.id) ? need + 1 : begun ? 1 + Math.min(need, right) : 0
-  return { of: need + 1, done, now: done <= need && (begun || freeLand(s) >= p.land) ? done : -1 }
+  const steps: Step[] = [
+    ...practiceOn(i).map((q, k) => ({ kind: 'practice' as const, n: k + 1, id: q.id, done: s.practised.includes(q.id), now: q.id === next })),
+    { kind: 'land', n: 1, done: built || s.claimed.includes(p.id) || p.land <= freeLand(s), now: false },
+    ...Array.from({ length: needOf(i) }, (_, k) => ({ kind: 'question' as const, n: k + 1, done: built || k < right, now: false })),
+  ]
+  const first = !next && aimOf(s)?.id === p.id && steps.find(q => q.kind !== 'practice' && !q.done)
+  if (first) first.now = true
+  return steps
 }
 
 /** Stepping stones slanting across from one building to the next. They lie beneath the buildings, so both ends tuck under. */
-export function Trail({ i, save, go }: { i: number; save: Save; go: (id: PlotId, next: boolean) => void }) {
-  const p = PLOTS[i], { of, done, now } = stepsTo(save, i), side = i % 2 ? 1 : -1, end = placeOf[i].top + PLOT.y - meetY(i)
+export function Trail({ i, save, region, ready, go, practise }: { i: number; save: Save; region: Region; ready: boolean; go: (id: PlotId, next: boolean) => void; practise: (id: string) => void }) {
+  const p = PLOTS[i], steps = stepsTo(save, i, region), of = steps.length, side = i % 2 ? 1 : -1, end = placeOf[i].top + PLOT.y - meetY(i)
   const x1 = placeOf[i].x + side * MEET.x, x0 = (i % 2 ? 268 : 92) - side * LEAVE.x
-  return <>{Array.from({ length: of }, (_, k) => {
-    const x = x0 + ((x1 - x0) * k) / (of - 1), y = end - (of - 1 - k) * EVERY, what = k ? `question ${k}` : `clear ${fmt(p.land)} land`
+  return <>{steps.map(({ kind, n, id, done, now }, k) => {
+    const x = x0 + ((x1 - x0) * k) / (of - 1), y = end - (of - 1 - k) * EVERY
+    const what = id ? `practice ${n}, ${practiceOf(id)!.name}` : kind === 'land' ? `clear ${fmt(p.land)} land` : `question ${n}`
     return (
-      <button key={k} onClick={() => go(p.id, k === now)} aria-label={`${p.name}, step ${k + 1} of ${of}: ${what}${k < done ? ', done' : k === now ? ', next' : ''}`} aria-current={k === now ? 'step' : undefined}
+      <button key={k} disabled={!!id && !ready} onClick={() => (id ? practise(id) : go(p.id, now && kind === 'question'))} aria-label={`${p.name}, step ${k + 1} of ${of}: ${what}${done ? ', done' : now ? ', next' : ''}`} aria-current={now ? 'step' : undefined}
         className="absolute grid h-[30px] w-[48px] cursor-pointer place-items-center" style={{ left: x - 24, top: y - 15 }}>
-        <Stone look={k < done ? 'done' : k === now ? 'now' : 'later'} />
-        <span className={`relative grid h-6 place-items-center text-[17px] leading-none font-bold ${k < done ? 'text-white' : 'text-ink'} ${k > done || now < 0 && k >= done ? 'opacity-60' : ''}`}>{k < done ? <Check weight="bold" /> : k ? k : <Plant weight="fill" />}</span>
+        <Stone look={done ? 'done' : now ? 'now' : 'later'} />
+        <span className={`relative grid h-6 place-items-center text-[17px] leading-none font-bold ${done ? 'text-white' : 'text-ink'} ${done || now ? '' : 'opacity-60'}`}>{done ? <Check weight="bold" /> : id ? n : kind === 'land' ? <Plant weight="fill" /> : <Question weight="bold" />}</span>
       </button>
     )
   })}</>
