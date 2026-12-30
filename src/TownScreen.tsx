@@ -1,9 +1,10 @@
 import { GearSix, Lamp, MapTrifold, Plant, Play, Question } from '@phosphor-icons/react'
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import type { Region } from './engine'
 import { sea } from './kit/iso-glass.js'
 import { PLOT, Plot } from './Plot'
 import { StepsMenu } from './Steps'
+import { TOWN_HEIGHT, Trail, placeOf } from './Trail'
 import { FACTS_NEEDED, NEED, freeLand, isBuilt, type PlotId, type Save } from './save'
 import { BUILDINGS, WONDERS, type BuildingId, type WonderId } from './town'
 import { Big, Dots, Plain, Round, Sheet, fmt } from './ui'
@@ -23,18 +24,25 @@ export function Town({ save, fresh, region, setRegion, run, practise, study, set
   const [open, setOpen] = useState<PlotId | null>(null)
   const back = useRef<HTMLCanvasElement>(null), list = useRef<HTMLDivElement>(null)
   useEffect(() => { const c = back.current!; c.width = 215; c.height = 450; sea(c.getContext('2d')!, 215, 450) }, [])
+  // Open on the building that comes next, with the way to it in view.
+  useEffect(() => {
+    const i = PLOTS.findIndex(p => !isBuilt(save, p.id)), box = list.current!
+    if (!fresh && i > 0) box.scrollTop = placeOf[i].top + PLOT.y - (box.clientHeight - 250) * 0.6
+  }, [])
   useEffect(() => { if (fresh) list.current?.querySelector(`#plot-${fresh}`)?.scrollIntoView({ block: 'center' }) }, [fresh])
   const free = freeLand(save), next = PLOTS.find(p => !isBuilt(save, p.id) && (save.claimed.includes(p.id) || p.land <= free)), regions = regionsOf(save)
   return (
     <div className="absolute inset-0 z-10 overflow-hidden">
       <canvas ref={back} aria-hidden className="absolute inset-0 size-full" />
       <div ref={list} className="absolute inset-0 isolate overflow-x-hidden overflow-y-auto pt-[max(.75rem,var(--sat))] pb-[calc(18rem+var(--sab))]">
-        <div className="relative mx-auto w-[360px]" style={{ height: PLOTS.length * 122 + 118 }}>
+        <div className="relative mx-auto w-[360px]" style={{ height: TOWN_HEIGHT }}>
           {PLOTS.map((p, i) => {
-            const left = i % 2, built = isBuilt(save, p.id), begun = save.claimed.includes(p.id), dim = isDim(save, p.id), can = begun || free >= p.land
+            const built = isBuilt(save, p.id), begun = save.claimed.includes(p.id), dim = isDim(save, p.id), can = begun || free >= p.land
             return (
-              <button key={p.id} id={`plot-${p.id}`} onClick={() => setOpen(p.id)} className="plot absolute flex cursor-pointer flex-col items-center"
-                style={{ left: (left ? 92 : 268) - PLOT.x, top: i * 122, width: PLOT.w, height: 244 }}>
+              <Fragment key={p.id}>
+              <Trail i={i} save={save} go={(id, next) => { if (next && begun) study(id); else setOpen(id) }} />
+              <button id={`plot-${p.id}`} onClick={() => setOpen(p.id)} className="plot absolute flex cursor-pointer flex-col items-center"
+                style={{ left: placeOf[i].x - PLOT.x, top: placeOf[i].top, width: PLOT.w, height: 244 }}>
                 <Plot id={p.id} part={partOf(save, p.id)} dim={dim} className={fresh === p.id ? 'rise' : ''} />
                 <span className="absolute z-10 flex -translate-x-1/2 flex-col items-center leading-tight" style={{ left: PLOT.x, top: 214 }}>
                   <b className="text-lg whitespace-nowrap">{p.name}</b>
@@ -42,6 +50,7 @@ export function Town({ save, fresh, region, setRegion, run, practise, study, set
                   {dim && <span className="flex items-center gap-1 rounded-full bg-ink/45 px-2.5 text-base whitespace-nowrap"><Lamp weight="fill" /> Relight</span>}
                 </span>
               </button>
+              </Fragment>
             )
           })}
         </div>
