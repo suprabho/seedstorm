@@ -1,4 +1,4 @@
-import { GearSix, Lamp, MapTrifold, Path, Play, Question } from '@phosphor-icons/react'
+import { GearSix, Lamp, MapTrifold, Path, Plant, Play, Question } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
 import type { Region } from './engine'
 import { sea } from './kit/iso-glass.js'
@@ -17,8 +17,8 @@ export const partOf = (s: Save, id: PlotId) => isBuilt(s, id) ? 1 : isWonder(id)
 export const REGION_NAMES: Record<Region, string> = { coast: 'Coast', stepwell: 'Dusk', night: 'Night' }
 export const regionsOf = (s: Save): Region[] => ['coast', ...(isBuilt(s, 'stepwell') ? ['stepwell' as const] : []), ...(isBuilt(s, 'planetarium') ? ['night' as const] : [])]
 
-type Props = { save: Save; fresh: PlotId | null; region: Region; setRegion: (r: Region) => void; run: () => void; study: (id: PlotId) => void; settings: () => void; ready: boolean }
-export function Town({ save, fresh, region, setRegion, run, study, settings, ready }: Props) {
+type Props = { save: Save; fresh: PlotId | null; region: Region; setRegion: (r: Region) => void; run: () => void; study: (id: PlotId) => void; settings: () => void; map: () => void; ready: boolean }
+export function Town({ save, fresh, region, setRegion, run, study, settings, map, ready }: Props) {
   const [open, setOpen] = useState<PlotId | null>(null)
   const back = useRef<HTMLCanvasElement>(null), list = useRef<HTMLDivElement>(null)
   useEffect(() => { const c = back.current!; c.width = 215; c.height = 450; sea(c.getContext('2d')!, 215, 450) }, [])
@@ -46,8 +46,9 @@ export function Town({ save, fresh, region, setRegion, run, study, settings, rea
         </div>
       </div>
       <header className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-3 p-3 pt-[max(.75rem,var(--sat))]">
-        <p className="flex h-11 items-center gap-2 rounded-full pill px-4 text-xl font-bold"><MapTrifold weight="fill" className="text-seed" /> {fmt(free)} land</p>
+        <p className="flex h-11 items-center gap-2 rounded-full pill px-4 text-xl font-bold"><Plant weight="fill" className="text-seed" /> {fmt(free)} land</p>
         <span className="flex-1" />
+        <button onClick={map} className="pointer-events-auto flex h-11 cursor-pointer items-center gap-2 rounded-full pill px-4 text-xl font-bold"><MapTrifold weight="fill" className="text-seed" /> Map</button>
         <Round label="Settings" onClick={settings}><GearSix weight="fill" /></Round>
       </header>
       <footer className="absolute inset-x-0 bottom-0 glass rounded-t-3xl px-5 pt-3 pb-[max(1.25rem,calc(var(--sab)+.5rem))]">
@@ -64,7 +65,7 @@ export function Town({ save, fresh, region, setRegion, run, study, settings, rea
   )
 }
 
-function Detail({ id, save, close, study }: { id: PlotId; save: Save; close: () => void; study: () => void }) {
+export function Detail({ id, save, close, study }: { id: PlotId; save: Save; close: () => void; study: () => void }) {
   const p = PLOTS.find(q => q.id === id)!, built = isBuilt(save, id), begun = save.claimed.includes(id), free = freeLand(save), short = !begun && free < p.land
   const need = isWonder(id) ? FACTS_NEEDED : NEED, done = isWonder(id) ? save.facts[id]?.length ?? 0 : save.right[id as BuildingId] ?? 0
   return (

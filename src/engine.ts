@@ -3,7 +3,7 @@ import { Application, CanvasSource, Container, Graphics, Rectangle, Sprite, Text
 import { STONE, STONES, polyhedron, ringedMentor, stoneHeight, swarmKind, type Rock } from './kit/iso-stones.js'
 import { glassSprite, pool, sea } from './kit/iso-glass.js'
 import { PAL, chunk, cone, flower, gate, iceWall, tile, tree, type Thing } from './kit/iso-kit.js'
-import { CURVES, FIELD_LENGTH, apply, barrierLabel, barrierSum, rng, whole, share, stepLabel, touches, wave, type Barrier, type Curve, type Road, type Stage, type Step } from './math'
+import { CURVES, FIELD_LENGTH, apply, barrierLabel, barrierSum, fmt, gateSum, rng, share, stepLabel, touches, wave, type Barrier, type Curve, type Road, type Stage, type Step } from './math'
 import { Monolith, bakeMonolith } from './monolith'
 import { sfx } from './sound'
 
@@ -175,9 +175,9 @@ export class Game {
   load(road: Road, trip: Trip = {}) {
     this.trip = trip; this.undoable = undefined; this.undone = false; this.seaSize = ''; this.dim = REGIONS[trip.region ?? 'coast']
     for (const c of [this.ground, this.things, this.over]) c.removeChildren().forEach(k => k.destroy({ children: true }))
-    this.tiles = []; this.live = []; this.objs = []; this.chunks = []; this.pool = []; this.patch = 0; this.seeds = []; this.plants = []; this.later = []
+    this.tiles = []; this.live = []; this.objs = []; this.chunks = []; this.pool = []; this.shape = -1; this.seeds = []; this.plants = []; this.later = []
     this.line.clear()
-    this.road = road; this.random = rng(road.seed + 11)
+    this.road = road; this.random = rng(road.seed + 11); this.patch = Math.floor(this.random() * this.dim.rocks.length)
     this.si = 0; this.u = this.wantU = 0; this.v = 0; this.z = 0; this.cam = 0; this.camLift = 0
     this.n = road.start; this.steps = []; this.smashed = 0; this.chain = 0; this.hits = 0; this.total = 0; this.freeze = this.shake = this.linger = 0
     this.won = false; this.sum = undefined; this.keys.clear(); this.drag = null
@@ -195,10 +195,10 @@ export class Game {
     this.endV = v + 60
     this.addMonolith()
     this.addTiles(this.endV + 700)
-    for (let i = 0; i < 14; i++) this.addRubbleAt((this.random() - 0.5) * 230, 170 + i * 14)
+    this.addRubble(130, 370)
 
     this.shade = this.sprite('swarm', 0, 0); this.things.addChild(this.shade); this.shade.zIndex = -1e6
-    this.badge = this.label(String(this.n), 34, PAL.white)
+    this.badge = this.label(fmt(this.n), 34, PAL.white)
     this.badge.style.stroke = { color: PAL.ink, width: 7, join: 'round' }
     this.over.addChild(this.badge)
     this.mentor = undefined
@@ -217,9 +217,9 @@ export class Game {
     const q = this.undoable
     if (!q || this.phase !== 'run') return
     this.undone = true; this.undoable = undefined; this.steps.pop()
-    const c = 1 - q.choice, before = q.before, after = whole(q.stage.options[c].f(before))
+    const c = 1 - q.choice, before = q.before, after = apply(q.stage, c, before)
     this.n = after; this.steps.push({ label: q.stage.options[c].label, before, after, type: 'gate' })
-    this.sum = { id: this.steps.length + 100, up: after >= before, text: `Undone: ${gateSum(q.stage.options[c], before)} = ${after.toLocaleString('en')}` }
+    this.sum = { id: this.steps.length + 100, up: after >= before, text: `Undone: ${gateSum(q.stage.options[c], before)}` }
     sfx.gate(true); this.bloom(this.u, this.v, 70); this.syncSeeds(); this.hud()
   }
   /** The road rests while the town is on screen. */
@@ -251,16 +251,30 @@ export class Game {
     s.scale.set(0.85 + this.random() * 0.35)
     this.put({ u, v, r: 15, s, kind: 'rubble', size: 1, rock })
   }
-  /** Rubble costs nothing and is laid out as geometry: rings, waves, wedges and lattices. */
+  /** Rubble costs nothing and is laid out as geometry: rings, waves, roses, spirals and lattices, drawn afresh each time. */
   private patch = 0
+  private shape = -1
   private addRubble(from: number, to: number) {
     const rock = this.dim.rocks[this.patch++ % this.dim.rocks.length]
-    const r = this.random, mid = (from + to) / 2, shape = Math.floor(r() * 5), flip = r() < 0.5 ? -1 : 1
-    if (shape === 0) for (let i = 0; i < 16; i++) { const a = (i / 16) * 2 * Math.PI; this.addRubbleAt(Math.cos(a) * 105, mid + Math.sin(a) * 105, rock) }
-    if (shape <= 1) for (let i = 0; i < 7; i++) { const a = (i / 7) * 2 * Math.PI; this.addRubbleAt(Math.cos(a) * 42, mid + Math.sin(a) * 42, rock) }
-    if (shape === 1 || shape === 2) for (let i = 0; i < 20; i++) this.addRubbleAt(Math.sin(i * 0.5) * 100 * flip, from + (i * (to - from)) / 20, rock)
-    if (shape === 3) for (let i = 0; i < 6; i++) for (let j = 0; j <= i; j++) this.addRubbleAt((j - i / 2) * 40, from + 20 + i * 38, rock)
-    if (shape === 4) for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) this.addRubbleAt((j - 1.5) * 34 + (i % 2) * 17 + flip * 45, from + 10 + i * 36, rock)
+    const r = this.random, mid = (from + to) / 2, len = to - from, flip = r() < 0.5 ? -1 : 1, turn = r() * 2 * Math.PI, R = Math.min(105, len / 2)
+    const at = (u: number, v: number) => this.addRubbleAt(clamp(u, -135, 135), v, rock)
+    const ring = (count: number, size: number, bend = (_: number) => 1) => { for (let i = 0; i < count; i++) { const a = turn + (i / count) * 2 * Math.PI, q = size * bend(a); at(Math.cos(a) * q, mid + Math.sin(a) * q) } }
+    const petals = 2 + Math.floor(r() * 4), sides = 3 + Math.floor(r() * 4), speed = 0.3 + r() * 0.45, sway = 60 + r() * 55
+    const shapes = [
+      () => { ring(16, R); ring(7, R * 0.4) },
+      () => { ring(7, 42); for (let i = 0; i < 18; i++) at(Math.sin(turn + i * speed) * sway, from + (i * len) / 18) },
+      () => { for (let i = 0; i < 22; i++) at(Math.sin(turn + i * speed) * sway * flip, from + (i * len) / 22) },
+      () => { for (let i = 0; i < 6; i++) for (let j = 0; j <= i; j++) at((j - i / 2) * 40, flip > 0 ? from + 15 + (i * (len - 30)) / 5 : to - 15 - (i * (len - 30)) / 5) },
+      () => { const cols = 3 + Math.floor(r() * 3); for (let i = 0; i < 6; i++) for (let j = 0; j < cols; j++) at((j - (cols - 1) / 2) * 34 + (i % 2) * 17 + flip * (r() < 0.5 ? 0 : 1) * 4 + flip * 30, from + 10 + (i * (len - 20)) / 5) },
+      () => { for (let i = 0; i < 11; i++) for (const q of [-1, 1]) at(Math.sin(turn + i * speed * 1.4) * sway * q, from + (i * len) / 10) }, // two strands crossing
+      () => { for (let i = 0; i < 22; i++) { const q = R * 1.1 * Math.sqrt((i + 0.5) / 22), a = turn + i * GOLDEN; at(Math.cos(a) * q, mid + Math.sin(a) * q) } }, // sunflower
+      () => ring(24, R * 1.15, a => 0.35 + 0.65 * Math.abs(Math.cos((petals * (a - turn)) / 2))), // rose
+      () => ring(sides * 4, R * 1.1, a => Math.cos(Math.PI / sides) / Math.cos(((a - turn) % ((2 * Math.PI) / sides)) - Math.PI / sides)), // polygon
+      () => { for (let i = 0; i < 20; i++) { const q = 22 + (i * (R - 14)) / 20, a = turn + flip * i * 0.62; at(Math.cos(a) * q, mid + Math.sin(a) * q) } }, // spiral
+      () => { for (let k = 0; k < 3; k++) for (let j = -3; j <= 3; j++) at(j * 34, from + 15 + (k * (len - 70)) / 2 + (flip > 0 ? Math.abs(j) : 3 - Math.abs(j)) * 16) }, // chevrons
+    ]
+    let k = Math.floor(r() * (shapes.length - 1)); if (k >= this.shape && this.shape >= 0) k++
+    this.shape = k; shapes[k]()
   }
   private addGate(s: Extract<Stage, { type: 'gate' }>, i: number, v: number) {
     s.options.forEach((g, c) => {
@@ -306,7 +320,7 @@ export class Game {
       burst: (du, dv, z, count, power) => this.burst(du, v + dv, z, count, power, 'obsidian'),
       shake: n => { this.shake = Math.max(this.shake, n) },
       sound: sfx, calm: this.calm,
-    }, this.road.monolith.toLocaleString('en'))
+    }, fmt(this.road.monolith))
     this.mono.box.position.set(0, -v)
     this.mono.plate.position.set(0, -v - 176); this.over.addChild(this.mono.plate) // over the swarm, so the count stays readable
     this.put({ u: 0, v, r: 0, s: this.mono.box, kind: 'mono', size: 3 })
@@ -401,9 +415,8 @@ export class Game {
   private choose(s: Exclude<Stage, { type: 'curve' }>, c: number) {
     const mine = this.objs.filter(o => o.alive && o.stage === this.si && (o.kind === 'gate' || o.kind === 'wall'))
     const [before, after] = this.step(s, c)
-    const f = (x: number) => x.toLocaleString('en')
     if (s.type === 'gate') {
-      this.sum!.text = `${gateSum(s.options[c], before)} = ${f(after)}`
+      this.sum!.text = gateSum(s.options[c], before)
       this.undoable = this.trip.mentor && !this.undone ? { before, stage: s, choice: c } : undefined
       sfx.gate(after >= before)
       for (const o of mine) { o.alive = false; if (o.choice === c) this.vanish(o.s, 1.35); else this.vanish(o.s, 0.8) }
@@ -437,7 +450,7 @@ export class Game {
       const s = this.road.stages[this.si] as Extract<Stage, { type: 'curve' }>
       const sh = share(s.field, this.curve), hit = Math.round(sh * s.field.total)
       const [before, after] = this.step(s, 0, sh)
-      this.sum!.text = `${hit} of ${s.field.total} hit: ${before.toLocaleString('en')} × ${1 + sh === 2 ? '2' : `1${(sh).toFixed(2).slice(1)}`} = ${after.toLocaleString('en')}`
+      this.sum!.text = `${hit} of ${s.field.total} hit: ${fmt(before)} × ${fmt(1 + sh)} ${Math.abs(before * (1 + sh) - after) < 1e-6 ? '=' : '≈'} ${fmt(after)}`
       sfx.gate(true)
       this.line.clear(); this.z = 0
       // What the curve missed crumbles once the swarm is through, so the way ahead is clear.
@@ -449,10 +462,10 @@ export class Game {
     this.monoT += dt
     const m = this.road.monolith, dur = 2.1, p = clamp((this.monoT - 0.35) / dur, 0, 1)
     this.wantU = 0; this.u += (0 - this.u) * (1 - Math.exp(-6 * dt))
-    const left = Math.max(0, Math.round(m - this.n * p))
+    const left = Math.max(0, Math.ceil(m - Math.max(0, this.n) * p - 1e-6)) // a swarm below zero can't lift a stone
     if (left !== this.monoLeft) {
       this.monoLeft = left
-      this.mono.hit(1 - left / m, left.toLocaleString('en'))
+      this.mono.hit(1 - left / m, fmt(left))
       if (Math.random() < 0.3) { sfx.rumble(); this.burst((Math.random() - 0.5) * 90, this.endV - 20, 60 + Math.random() * 180, 2, 0.6); this.shake = Math.max(this.shake, 2 + p * 4) }
     }
     const o = this.objs.find(q => q.kind === 'mono')!
@@ -541,7 +554,8 @@ export class Game {
 
   // ---------- the swarm ----------
   private syncSeeds(now = false) {
-    const want = Math.min(MAX_SEEDS, Math.round(this.n <= 100 ? this.n : 100 + 12 * Math.log2(this.n / 100)))
+    // 12.5 is twelve shapes and a half-sized one. Below zero the same number of shapes turn dark.
+    const size = Math.abs(this.n), want = Math.min(MAX_SEEDS, size <= 100 ? Math.ceil(size) : Math.round(100 + 12 * Math.log2(size / 100)))
     while (this.seeds.length < want) {
       const i = this.seeds.length, s = this.sprite('tetra', 0, 0)
       this.things.addChild(s)
@@ -549,16 +563,18 @@ export class Game {
       this.seeds.push({ s, u: this.u + (now ? 0 : Math.cos(a) * 20), v: this.v + (now ? 0 : Math.sin(a) * 14), z: now ? 0 : 34 + Math.random() * 40, k: i })
     }
     // The swarm gains faces with every tenfold: tetrahedra, cubes, octahedra, decahedra. A few keep an older shape.
-    const kind = KINDS.indexOf(swarmKind(this.n))
+    const kind = KINDS.indexOf(swarmKind(size)), part = size < 100 ? size % 1 : 0
     for (const q of this.seeds) {
       const h = (q.k * 0.7548) % 1, x = this.tex[KINDS[h < 0.15 ? Math.max(0, kind - 1) : kind]]
       if (q.s.texture !== x.t) { q.s.texture = x.t; q.s.anchor.set(x.ax, x.ay) }
+      q.s.tint = this.n < 0 ? 0x5a4a8c : 0xffffff
+      q.s.scale.set(part && q.k === want - 1 ? Math.max(0.35, Math.cbrt(part) * 0.85) : 1)
     }
     // A spent seed takes root where it lands.
     while (this.seeds.length > want) { const q = this.seeds.pop()!; if (Math.random() < 0.6) this.plant(q.u, q.v); q.s.destroy() }
   }
   private moveSeeds(dt: number) {
-    const N = this.seeds.length, spread = Math.min(9, 96 / Math.sqrt(N))
+    const N = this.seeds.length, spread = Math.min(9, 96 / Math.sqrt(N || 1))
     const siege = this.phase === 'mono' || this.mono.breathing, flying = this.phase === 'fly'
     if (this.mono.breathing) this.monoT += dt // the storm keeps turning while the Monolith holds its breath
     for (const q of this.seeds) {
@@ -618,7 +634,7 @@ export class Game {
       this.mentor.position.set(clamp(this.u + this.radius + 34, -HALF, HALF), -this.v - 46 - this.z - Math.sin(this.time * 2.2) * 5)
       this.mentor.zIndex = -this.v + 2; this.mentor.visible = this.phase !== 'mono' && !this.mono.breathing; this.mentor.alpha = this.undone ? 0.45 : 1
     }
-    this.badge.text = this.n.toLocaleString('en')
+    this.badge.text = fmt(this.n)
     this.badge.position.set(clamp(this.u, -120, 120), -this.v - this.z + this.radius * 0.7 + 30)
     this.world.pivot.set(this.jx, this.jy)
     const p = clamp(this.v / this.endV, 0, 1)
@@ -667,10 +683,3 @@ const ground = (c: string): Thing => Object.assign(tile(c), { op: 1 })
 const flat = (c: string): Thing => { const t = ground(c) as unknown as { F: { n: number[] }[] }[]; return Object.assign(t.map(q => ({ ...q, F: q.F.filter(f => f.n[2] > 0.5) })), { op: 1, tile: (t as { tile?: number }).tile }) }
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x))
 const springy = (p: number) => 1 - Math.cos(p * Math.PI * 2.5) * Math.exp(-p * 5)
-/** Writes the gate's sum with the real count in it: "2(n + 5)" with 10 seeds becomes "2(10 + 5)". */
-const gateSum = (g: { label: string; work?: string }, n: number) => substitute(g.work ?? g.label, n)
-export const substitute = (label: string, n: number) => {
-  const s = n.toLocaleString('en')
-  if (/^[+×]/.test(label)) return `${s} ${label}`
-  return label.replace(/(\d)?n/, (_, d) => (d ? `${d} × ${s}` : s))
-}
