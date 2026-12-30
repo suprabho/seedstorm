@@ -1,5 +1,5 @@
 import type { Region } from './engine'
-import { apply, barrierLabel, between, freshRoad, greedy, makePair, makeStone, pick, rng, shuffle, solve, tidy, type Barrier, type CurveKind, type Gate, type Kit, type Rng, type Road, type Stage } from './math'
+import { BASE, apply, barrierLabel, between, freshRoad, greedy, makePair, makeStone, pick, rng, shuffle, solve, tidy, type Barrier, type CurveKind, type Gate, type Kit, type Rng, type Road, type Stage } from './math'
 
 /** One obstacle: a gate of these kinds, a wall of these three stones, a curve, or a gate that can lift you above zero. */
 type Part = { gate: string[] } | { wall: [Barrier['kind'], Barrier['kind'], Barrier['kind']] } | { curve: CurveKind } | 'climb'
@@ -95,7 +95,7 @@ export const makePractice = (id: string, seed: number): Road => {
     // Poor aim has to fail even on the best route, or there is nothing to practise.
     const goal = roundest(Math.max(below, curved ? endings(start, stages, 0.4).reduce((a, b) => Math.max(a, b)) : -Infinity), pass)
     if (!goal || goal > 3000 || ends.filter(n => n >= goal).length > Math.max(1, ends.length * 0.45)) continue
-    const best = solve(start, stages), road: Road = { seed, start, stages, monolith: goal, best, bestCount: tidy(best[best.length - 1].after), practice: id }
+    const best = solve(start, stages), road: Road = { seed, kit: BASE, start, stages, monolith: goal, best, bestCount: tidy(best[best.length - 1].after), practice: id }
     if ((p.ahead && greedy(road, 1) >= goal) || (p.needs && !p.needs(road))) continue
     return road
   }

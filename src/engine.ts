@@ -29,6 +29,12 @@ export type Hud = {
 }
 export type Region = 'coast' | 'stepwell' | 'night'
 export type Trip = { region?: Region; mentor?: boolean; petals?: boolean }
+/** A run part-way through, as plain data, so it can be picked up again after the page closes. */
+export type Snapshot = {
+  trip: Trip; aiming: boolean; si: number; u: number; v: number; n: number; steps: Step[]; smashed: number
+  from: number; curve: Curve; undone: boolean; undo?: { before: number; choice: number }
+  gone: number[]; green: number[] // which stones are broken, and which tiles are garden
+}
 export type Result = { won: boolean; n: number; steps: Step[]; smashed: number; cleared: number; hits: number; total: number; practice?: string }
 
 export class Game {
@@ -179,7 +185,7 @@ export class Game {
 
   // ---------- building a road ----------
   load(road: Road, trip: Trip = {}) {
-    this.trip = trip; this.undoable = undefined; this.undone = false; this.seaSize = ''; this.dim = REGIONS[trip.region ?? 'coast']
+    this.trip = trip; this.undoable = undefined; this.undone = false; this.finished = false; this.seaSize = ''; this.dim = REGIONS[trip.region ?? 'coast']
     for (const c of [this.ground, this.things, this.over]) c.removeChildren().forEach(k => k.destroy({ children: true }))
     this.tiles = []; this.live = []; this.objs = []; this.chunks = []; this.pool = []; this.shape = -1; this.seeds = []; this.plants = []; this.later = []
     this.line.clear(); this.band.clear(); this.field = undefined; this.mark = undefined; this.marked = NaN; this.rising = []
@@ -232,6 +238,39 @@ export class Game {
   /** The road rests while the town is on screen. */
   rest(on: boolean) { if (on) this.app.ticker.stop(); else { this.app.resize(); this.app.ticker.start() } }
   start() { this.phase = 'run'; this.hud() }
+  /** The run as it stands, or null if there isn't one under way. A launch goes back to aiming, and the last fight to its start. */
+  snapshot(): Snapshot | null {
+    if (this.phase === 'idle' || this.finished) return null
+    const aiming = this.phase === 'curve' || this.phase === 'fly', ending = this.phase === 'mono' || this.phase === 'done', q = this.undoable
+    const flown = this.phase === 'fly' ? this.objs.filter(o => o.kind === 'field' && o.stage === this.si && !o.alive).length : 0
+    return {
+      trip: this.trip, aiming, si: this.si, u: this.u, v: ending ? this.endV - 150 : this.v, n: this.n, steps: this.steps,
+      smashed: this.smashed - flown - (this.phase === 'done' && this.won ? 1 : 0), from: this.from, curve: this.curve, undone: this.undone, undo: q && { before: q.before, choice: q.choice },
+      gone: this.objs.flatMap((o, i) => (o.alive || o.kind === 'field' || o.kind === 'mono' || o.kind === 'goal' ? [] : [i])), green: this.tiles.flatMap((t, i) => (t.bloom ? [i] : [])),
+    }
+  }
+  /** Puts a saved run back, straight after its road is loaded. */
+  resume(s: Snapshot) {
+    this.si = s.si; this.u = this.wantU = s.u; this.v = s.v; this.n = s.n; this.steps = [...s.steps]; this.smashed = s.smashed; this.undone = s.undone
+    const last = this.road.stages[s.si - 1]
+    if (s.undo && last?.type === 'gate') this.undoable = { ...s.undo, stage: last }
+    const gone = new Set(s.gone)
+    this.objs.forEach((o, i) => { if (gone.has(i) || (o.stage ?? s.si) < s.si) { o.alive = false; o.s.visible = false } })
+    for (const i of s.green) {
+      const t = this.tiles[i]; if (!t || t.bloom) continue
+      t.bloom = 1; t.to = (Math.random() * 5) | 0; this.live.push(t)
+      if (Math.random() < 0.15 && this.plants.length < 700) this.plant(t.u, t.v)
+    }
+    this.phase = 'run'
+    const at = this.road.stages[s.si]
+    if (s.aiming && at?.type === 'curve') {
+      this.wantU = s.from * Y_UNIT; this.arrive(at); this.curve = s.curve; this.drawCurve()
+      this.u = this.wantU; this.v = this.stageV[s.si] - 8; this.later = []
+    }
+    this.syncSeeds(true)
+    for (let i = 0; i < 90; i++) { this.moveSeeds(1 / 30); this.grow(1 / 30); this.place() } // let everything settle, as the game opens paused
+    this.hud()
+  }
 
   private addTiles(end: number) {
     const rows: TileT[] = []
@@ -359,6 +398,16 @@ export class Game {
     addEventListener('keydown', e => { if (/^Arrow(Left|Right)$|^[adAD]$/.test(e.key) && !(e.target instanceof HTMLInputElement)) this.keys.add(e.key.toLowerCase()) })
     addEventListener('keyup', e => this.keys.delete(e.key.toLowerCase()))
     addEventListener('blur', () => { this.keys.clear(); this.drag = null })
+    // Two fingers on a trackpad steer too. The swarm follows the fingers, whichever way the computer scrolls.
+    c.addEventListener('wheel', e => {
+      if (e.ctrlKey) return
+      e.preventDefault()
+      if (this.phase !== 'run' || this.paused) return
+      const flipped = (e as WheelEvent & { webkitDirectionInvertedFromDevice?: boolean }).webkitDirectionInvertedFromDevice ?? true
+      this.wantU = clamp(this.wantU + ((flipped ? -1 : 1) * e.deltaX * (e.deltaMode ? 16 : 1)) / this.scale, -HALF + 26, HALF - 26)
+    }, { passive: false })
+    // Safari on a phone goes back when a drag starts at the screen's edge, unless the touch is claimed here.
+    c.addEventListener('touchstart', e => { if (e.cancelable) e.preventDefault() }, { passive: false })
     void host
   }
   /** Used by the automatic playtest. */
@@ -548,7 +597,9 @@ export class Game {
       this.chunks.push({ s, u, v: v - 30, z, du: Math.cos(a) * q, dv: Math.sin(a) * q * 0.45, dz: 130 + Math.sin(a) * q * 0.7, spin: (Math.random() - 0.5) * 10, life: 1.5 + Math.random() * 0.7 })
     }
   }
+  private finished = false
   private finish() {
+    this.finished = true
     this.onDone({ won: this.won, n: this.n, steps: this.steps, smashed: this.smashed, cleared: this.tiles.filter(t => t.bloom).length, hits: Math.min(this.hits, this.total), total: this.total, practice: this.road.practice })
   }
 
