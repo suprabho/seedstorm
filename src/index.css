@@ -38,3 +38,7 @@ input[type=range]::-moz-range-thumb { width: 28px; height: 28px; background: lin
 @media (prefers-reduced-motion: reduce) { .rise, .grow, .sheet { animation: none; } }
 textarea { -webkit-user-select: text; user-select: text; color: #fff; }
 textarea:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+/* The stone to step on next rises and settles. */
+.step-now { animation: step-now 1.8s ease-in-out infinite; filter: drop-shadow(0 0 7px rgb(255 226 120 / .75)); }
+@keyframes step-now { 50% { transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .step-now { animation: none; } }

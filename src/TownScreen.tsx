@@ -4,6 +4,7 @@ import type { Region } from './engine'
 import { sea } from './kit/iso-glass.js'
 import { PLOT, Plot } from './Plot'
 import { StepsMenu } from './Steps'
+import { TOWN_HEIGHT, Trail, placeOf } from './Trail'
 import { FACTS_NEEDED, NEED, freeLand, isBuilt, type PlotId, type Save } from './save'
 import { BUILDINGS, WONDERS, type BuildingId, type WonderId } from './town'
 import { Big, Dots, Plain, Round, Sheet, fmt } from './ui'
@@ -23,21 +24,29 @@ export function Town({ save, fresh, region, setRegion, run, practise, study, set
   const [open, setOpen] = useState<PlotId | null>(null)
   const back = useRef<HTMLCanvasElement>(null), list = useRef<HTMLDivElement>(null)
   useEffect(() => { const c = back.current!; c.width = 215; c.height = 450; sea(c.getContext('2d')!, 215, 450) }, [])
+  // Open on the building that comes next, with the way to it in view.
+  useEffect(() => {
+    const i = PLOTS.findIndex(p => !isBuilt(save, p.id)), box = list.current!
+    if (!fresh && i > 0) box.scrollTop = placeOf[i].top + PLOT.y - (box.clientHeight - 250) * 0.6
+  }, [])
   useEffect(() => { if (fresh) list.current?.querySelector(`#plot-${fresh}`)?.scrollIntoView({ block: 'center' }) }, [fresh])
   const free = freeLand(save), next = PLOTS.find(p => !isBuilt(save, p.id) && (save.claimed.includes(p.id) || p.land <= free)), regions = regionsOf(save)
   return (
     <div className="absolute inset-0 z-10 overflow-hidden">
       <canvas ref={back} aria-hidden className="absolute inset-0 size-full" />
       <div ref={list} className="absolute inset-0 isolate overflow-x-hidden overflow-y-auto pt-[max(.75rem,var(--sat))] pb-[calc(18rem+var(--sab))]">
-        <div className="relative mx-auto w-[360px]" style={{ height: PLOTS.length * 122 + 118 }}>
+        <div className="relative mx-auto w-[360px]" style={{ height: TOWN_HEIGHT }}>
+          {PLOTS.map((p, i) => <Trail key={p.id} i={i} save={save} go={(id, next) => { if (next && save.claimed.includes(id)) study(id); else setOpen(id) }} />)}
           {PLOTS.map((p, i) => {
-            const left = i % 2, built = isBuilt(save, p.id), begun = save.claimed.includes(p.id), dim = isDim(save, p.id), can = begun || free >= p.land
+            const built = isBuilt(save, p.id), begun = save.claimed.includes(p.id), dim = isDim(save, p.id), can = begun || free >= p.land
             return (
-              <button key={p.id} id={`plot-${p.id}`} onClick={() => setOpen(p.id)} className="plot absolute flex cursor-pointer flex-col items-center"
-                style={{ left: (left ? 92 : 268) - PLOT.x, top: i * 122, width: PLOT.w, height: 244 }}>
+              <button key={p.id} id={`plot-${p.id}`} onClick={() => setOpen(p.id)} className="plot pointer-events-none absolute flex cursor-pointer flex-col items-center"
+                style={{ left: placeOf[i].x - PLOT.x, top: placeOf[i].top, width: PLOT.w, height: 244 }}>
                 <Plot id={p.id} part={partOf(save, p.id)} dim={dim} className={fresh === p.id ? 'rise' : ''} />
-                <span className="absolute z-10 flex -translate-x-1/2 flex-col items-center leading-tight" style={{ left: PLOT.x, top: 214 }}>
-                  <b className="text-lg whitespace-nowrap">{p.name}</b>
+                {/* Only the building itself takes taps, so the steps beside it can be tapped too. */}
+                <span className="pointer-events-auto absolute [clip-path:polygon(30%_0,70%_0,70%_50%,100%_68%,100%_78%,50%_100%,0_78%,0_68%,30%_50%)]" style={{ left: PLOT.x - 94, top: PLOT.y - 130, width: 188, height: 194 }} />
+                <span className="pointer-events-auto absolute z-10 flex -translate-x-1/2 flex-col items-center leading-tight" style={{ left: PLOT.x + (i % 2 ? -20 : 20), top: 214 }}>
+                  <b className="text-center text-lg leading-[1.1] whitespace-pre">{p.name.replace(' ', '\n')}</b>
                   {!built && <span className={`rounded-full px-2.5 text-base whitespace-nowrap ${can ? 'gold font-bold text-ink' : 'bg-ink/45'}`}>{begun ? 'Keep building' : can ? 'Ready to build' : `${fmt(p.land)} land`}</span>}
                   {dim && <span className="flex items-center gap-1 rounded-full bg-ink/45 px-2.5 text-base whitespace-nowrap"><Lamp weight="fill" /> Relight</span>}
                 </span>
