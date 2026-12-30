@@ -48,7 +48,7 @@ export type Stage =
   | { type: 'wall'; options: [Barrier, Barrier, Barrier] }
   | { type: 'curve'; kind: CurveKind; seed: number } // its stones are laid when the troop arrives, from where it stands
 export type Step = { label: string; before: number; after: number; type: Stage['type'] }
-export type Road = { seed: number; start: number; stages: Stage[]; monolith: number; best: Step[]; bestCount: number }
+export type Road = { seed: number; start: number; stages: Stage[]; monolith: number; best: Step[]; bestCount: number; kit: Kit }
 
 export const isPrime = (n: number) => { if (n < 2 || !Number.isInteger(n)) return false; for (let i = 2; i * i <= n; i++) if (n % i === 0) return false; return true }
 const TIMES = ['', 'once', 'twice', '3 times']
@@ -333,7 +333,7 @@ export const makeRoad = (seed: number, kit: Kit = BASE): Road => {
   for (let i = 0; ; i++) {
     const { bestCount, ...rest } = draft(seed, i, kit), last = i > 300
     if (!last && (bestCount <= 1200 || bestCount >= 40000)) continue
-    const road: Road = { ...rest, seed, bestCount, best: [], monolith: nice(bestCount * 0.6) }
+    const road: Road = { ...rest, seed, kit, bestCount, best: [], monolith: nice(bestCount * 0.6) }
     // The quick check comes first. Searching for the best route is the slow part.
     if (!last && greedy(road, 0.7) < road.monolith) continue
     road.best = solve(road.start, road.stages)

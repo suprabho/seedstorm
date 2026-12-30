@@ -6,10 +6,12 @@
 }
 /* Space the phone keeps for its clock and home bar when the game fills the screen. */
 :root { --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px); }
+/* Browsers differ on which of the two they read, so a sideways swipe is told not to go back on both. */
+html, body { overscroll-behavior: none; }
 html { background: #0b3f63; }
 html, body, #root { height: 100%; height: 100dvh; margin: 0; }
 #root { display: grid; align-items: center; }
-body { background: linear-gradient(160deg, #0b3f63, #0f6670); color: #fff; color-scheme: dark; overflow: hidden; overscroll-behavior: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
+body { background: linear-gradient(160deg, #0b3f63, #0f6670); color: #fff; color-scheme: dark; overflow: hidden; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
 button:focus-visible, input:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 input[type=range] { -webkit-appearance: none; appearance: none; background: transparent; height: 44px; width: 100%; margin: 0; }
 input[type=range]::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: rgb(255 255 255 / .32); }
