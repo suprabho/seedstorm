@@ -65,6 +65,20 @@ export const QUESTIONS: Record<BuildingId, Make[]> = {
       const values = Object.fromEntries(pool.map(s => [s, val(s)]))
       return order(r, 'Put these in order, smallest first.', values, `As decimals: ${pool.slice().sort((a, b) => val(a) - val(b)).map(s => `${s} ≈ ${val(s).toFixed(2)}`).join(', ')}.`)
     },
+    // Below zero
+    (r, l) => {
+      const a = int(r, 2, 6 + 4 * l), b = a + int(r, 1, 5 + 4 * l), c = int(r, 2, 4 + l)
+      if (l === 1) return number(`You have ${a} and lose ${b}. What is ${a} − ${b}?`, a - b, `Taking ${a} gets you to 0. There are ${b - a} still to take, so you land on ${f(a - b)}.`, x => x + b === a)
+      return r() < 0.5
+        ? number(`${f(-a)} − (${f(-b)}) = ?`, b - a, `Taking away a negative is adding: ${f(-a)} + ${b} = ${b - a}.`, x => x - b === -a)
+        : number(`${f(-c)} × (${a} − ${b}) = ?`, c * (b - a), `Brackets first: ${a} − ${b} = ${f(a - b)}. A negative times a negative is positive: ${c * (b - a)}.`, x => x / -c === a - b)
+    },
+    // Decimals
+    (r, l) => {
+      const t = int(r, 2, l === 1 ? 9 : 19) * 2 + 1, m = pick(r, l === 1 ? [1.5, 2.5] : [0.4, 1.2, 2.5]), n = l === 1 ? t : t / 2, y = Math.round(n * m * 100) / 100
+      if (l === 3) { const a = int(r, 11, 49) / 10, b = int(r, 51, 95) / 10, d = Math.round((a - b) * 10) / 10; return number(`${a} − ${b} = ?`, d, `${b} is bigger, so the answer is below zero. ${b} − ${a} = ${f(-d)}, which makes it ${f(d)}.`, x => near(x + b, a)) }
+      return number(`What is ${f(n)} × ${m}?`, y, `Work it out as ${f(n)} × ${f(m * 10)} = ${f(n * m * 10)}, then divide by 10: ${f(y)}.`, x => near(x / m, n))
+    },
   ],
   aqueduct: [
     (r, l) => {
@@ -74,6 +88,10 @@ export const QUESTIONS: Record<BuildingId, Make[]> = {
     (r, l) => {
       const a = int(r, 2, 4 * l), b = pick(r, [-9, -5, -3, 2, 4, 7]), x = int(r, l === 1 ? 2 : -5, 9)
       return number(`y = ${poly([[a, 'x'], [b, '']])}. What is y when x = ${f(x)}?`, a * x + b, `${a} × ${f(x)} = ${f(a * x)}, then ${b < 0 ? `take away ${-b}` : `add ${b}`}: ${f(a * x + b)}.`, y => near((y - b) / a, x))
+    },
+    (r, l) => {
+      const m = pick(r, l === 1 ? [0.5, 1.5, 2.5] : [-2.5, -1.5, -0.5, 0.25, -0.75]), w = pick(r, [4, 8]), y = int(r, 0, 6)
+      return number(`A line goes through (0, ${y}) and (${w}, ${f(y + m * w)}). What is its slope, as a decimal?`, m, `The rise is ${f(m * w)} and the run is ${w}. ${f(m * w)} ÷ ${w} = ${f(m)}.`, s => near(y + s * w, y + m * w))
     },
     r => graph(r, 'line', k => `At x = 0 the line sits at ${f(k.b)}, so b = ${f(k.b)}. Each step of 1 in x changes y by ${f(k.a)}, so a = ${f(k.a)}.`),
     (r, l) => {
@@ -88,6 +106,10 @@ export const QUESTIONS: Record<BuildingId, Make[]> = {
     r => graph(r, 'parabola', k => `It turns at x = ${f(k.b)}, where y = ${f(k.c)}. One step either side of that, y changes by ${f(k.a)}, so a = ${f(k.a)}.`),
   ],
   orchard: [
+    (r, l) => {
+      const [b, k] = pick(r, l === 1 ? [[2, 1], [10, 1], [2, 2]] : [[2, 2], [10, 2], [5, 1], [4, 1], [10, 3], [2, 3], [5, 2]]), s = l === 3 ? pick(r, [3, 6, 7]) : 1, y = Math.round((s / b ** k) * 1000) / 1000
+      return number(`${s === 1 ? '' : `${s} × `}${b}⁻${sup(k)} = ? Answer as a decimal.`, y, `A negative power means divide: ${b}⁻${sup(k)} = 1/${b ** k}. So the answer is ${s} ÷ ${b ** k} = ${f(y)}.`, x => near(x * b ** k, s))
+    },
     (r, l) => {
       const b = l === 1 ? 2 : pick(r, l === 2 ? [2, 3, 10] : [2, 3, 4, 5]), k = b === 2 ? int(r, 3, 6 + l) : int(r, 2, b === 10 ? 6 : 4), low = '₀₁₂₃₄₅₆₇₈₉', sub = String(b).replace(/./g, d => low[+d])
       return number(`log${sub} ${f(b ** k)} = ?`, k, `It asks: ${b} to what power is ${f(b ** k)}? ${b}${sup(k)} = ${f(b ** k)}, so the answer is ${k}.`, x => b ** x === b ** k)
@@ -117,7 +139,7 @@ export const QUESTIONS: Record<BuildingId, Make[]> = {
   lighthouse: [
     (r, l) => {
       const a = int(r, 2, 9), c = l === 1 ? 0 : pick(r, [-5, -3, 2, 4, 6]), b = pick(r, [1, 2, 3])
-      return number(`How high does y = ${a} sin(${b === 1 ? '' : b}x)${c ? (c < 0 ? ` − ${-c}` : ` + ${c}`) : ''} get?`, a + c, `Sine never goes above 1, so ${a} sin tops out at ${a}.${c ? ` Then ${c < 0 ? `take away ${-c}` : `add ${c}`}: ${a + c}.` : ''} The ${b === 1 ? 'x' : `${b}x`} inside only changes how often it gets there.`, y => near(Math.max(...Array.from({ length: 36001 }, (_, i) => a * Math.sin((b * i * Math.PI) / 18000) + c)), y))
+      return number(`How high does y = ${a} sin(${b === 1 ? '' : b}x)${c ? (c < 0 ? ` − ${-c}` : ` + ${c}`) : ''} get?`, a + c, `Sine never goes above 1, so ${a} sin tops out at ${a}.${c ? ` Then ${c < 0 ? `take away ${-c}` : `add ${c}`}: ${f(a + c)}.` : ''} The ${b === 1 ? 'x' : `${b}x`} inside only changes how often it gets there.`, y => near(Math.max(...Array.from({ length: 36001 }, (_, i) => a * Math.sin((b * i * Math.PI) / 18000) + c)), y))
     },
     (r, l) => {
       const T: [string, string, number][] = [['sin 30°', '1/2', 0.5], ['cos 60°', '1/2', 0.5], ['sin 45°', '√2/2', Math.SQRT1_2], ['cos 30°', '√3/2', Math.sqrt(3) / 2], ['tan 45°', '1', 1], ['sin 90°', '1', 1], ['cos 90°', '0', 0]]

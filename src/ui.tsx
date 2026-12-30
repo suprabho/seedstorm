@@ -1,5 +1,5 @@
 import { X } from '@phosphor-icons/react'
-export const fmt = (n: number) => n.toLocaleString('en').replace('-', '−')
+export { fmt } from './math'
 export const Big = ({ className = '', ...p }: React.ComponentProps<'button'>) => <button {...p} className={`mt-4 flex min-h-14 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl gold px-4 text-2xl font-bold text-ink active:translate-y-0.5 disabled:cursor-default disabled:opacity-45 ${className}`} />
 export const Plain = ({ className = '', ...p }: React.ComponentProps<'button'>) => <button {...p} className={`mt-2 flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl px-3 text-lg font-semibold text-white hover:bg-white/12 ${className}`} />
 export const Round = ({ label, ...p }: React.ComponentProps<'button'> & { label: string }) => <button aria-label={label} {...p} className="pointer-events-auto grid size-11 shrink-0 cursor-pointer place-items-center rounded-full pill text-2xl text-white" />

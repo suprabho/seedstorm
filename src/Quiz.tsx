@@ -107,23 +107,26 @@ function Ask({ q, submit }: { q: Question; submit: (a: Answer) => void }) {
   return <Graph q={q} submit={submit} />
 }
 
-const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '−', '0', 'back']
+const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '−', '0', '.']
 function Keypad({ unit, submit }: { unit?: string; submit: (a: Answer) => void }) {
   const [text, setText] = useState('')
-  const press = (k: string) => setText(t => k === 'back' ? t.slice(0, -1) : k === '−' ? (t.startsWith('−') ? t.slice(1) : '−' + t) : t.replace('−', '').length < 7 ? t + k : t)
+  const press = (k: string) => setText(t => k === 'back' ? t.slice(0, -1) : k === '−' ? (t.startsWith('−') ? t.slice(1) : '−' + t) : k === '.' && t.includes('.') ? t : t.replace('−', '').length < 7 ? t + k : t)
   const ok = /\d/.test(text), go = () => { if (ok) submit(+text.replace('−', '-')) }
   useEffect(() => {
     const f = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey) return
-      if (/^\d$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') press('back'); else if (e.key === '-') press('−'); else if (e.key === 'Enter') { e.preventDefault(); go() }
+      if (/^\d$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') press('back'); else if (e.key === '-') press('−'); else if (e.key === '.' || e.key === ',') press('.'); else if (e.key === 'Enter') { e.preventDefault(); go() }
     }
     addEventListener('keydown', f); return () => removeEventListener('keydown', f)
   })
   return (
     <div className="mt-3">
-      <p aria-live="polite" aria-label="Your answer" id="typed" className="mx-auto mb-3 h-14 rounded-2xl bg-ink/50 text-center text-4xl leading-[3.5rem] font-bold tabular-nums">{text || <span className="text-white/45">?</span>}{unit && <span className="ml-2 text-2xl text-[#cfcaf0]">{unit}</span>}</p>
+      <div className="relative mb-3">
+      <p aria-live="polite" aria-label="Your answer" id="typed" className="h-14 rounded-2xl bg-ink/50 text-center text-4xl leading-[3.5rem] font-bold tabular-nums">{text || <span className="text-white/45">?</span>}{unit && <span className="ml-2 text-2xl text-[#cfcaf0]">{unit}</span>}</p>
+      <button aria-label="Delete" onClick={() => { press('back'); sfx.tick() }} className="absolute inset-y-0 right-0 grid w-14 cursor-pointer place-items-center rounded-2xl text-3xl active:bg-white/20"><Backspace /></button>
+      </div>
       <div className="grid grid-cols-3 gap-2">
-        {KEYS.map(k => <button key={k} aria-label={k === 'back' ? 'Delete' : k === '−' ? 'Minus' : k} onClick={() => { press(k); sfx.tick() }} className="grid h-13 cursor-pointer place-items-center rounded-2xl bg-white/14 text-3xl font-semibold active:bg-white/30">{k === 'back' ? <Backspace /> : k}</button>)}
+        {KEYS.map(k => <button key={k} aria-label={k === '.' ? 'Decimal point' : k === '−' ? 'Minus' : k} onClick={() => { press(k); sfx.tick() }} className="grid h-13 cursor-pointer place-items-center rounded-2xl bg-white/14 text-3xl font-semibold active:bg-white/30">{k}</button>)}
       </div>
       <Big onClick={go} disabled={!ok} className="!mt-3"><Check weight="bold" /> Check</Big>
     </div>
