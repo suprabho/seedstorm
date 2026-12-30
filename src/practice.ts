@@ -1,5 +1,5 @@
 import type { Region } from './engine'
-import { BASE, apply, barrierLabel, between, freshRoad, greedy, makePair, makeStone, pick, rng, shuffle, solve, tidy, type Barrier, type CurveKind, type Gate, type Kit, type Rng, type Road, type Stage } from './math'
+import { BASE, apply, barrierLabel, barrierSum, between, freshRoad, gateSum, greedy, makePair, makeStone, pick, rng, shuffle, solve, tidy, type Barrier, type CurveKind, type Gate, type Kit, type Rng, type Road, type Stage } from './math'
 
 /** One obstacle: a gate of these kinds, a wall of these three stones, a curve, or a gate that can lift you above zero. */
 type Part = { gate: string[] } | { wall: [Barrier['kind'], Barrier['kind'], Barrier['kind']] } | { curve: CurveKind } | 'climb'
@@ -100,6 +100,15 @@ export const makePractice = (id: string, seed: number): Road => {
     return road
   }
   throw new Error(`No road for ${id}`)
+}
+export type Verdict = { ok: boolean; title: string; rows: { text: string; right: boolean; mine: boolean }[]; note?: string }
+/** Says whether a choice was the right one: the one that can still lead to the biggest count at the end. Options that end level are both right. */
+export const judge = (road: Road, at: number, n: number, choice: number): Verdict => {
+  const s = road.stages[at] as Exclude<Stage, { type: 'curve' }>, rest = road.stages.slice(at + 1)
+  const outs = s.options.map((_, c) => apply(s, c, n)), ends = outs.map(x => solve(x, rest).at(-1)?.after ?? x), top = Math.max(...ends)
+  const rows = outs.map((_, c) => ({ text: s.type === 'gate' ? gateSum(s.options[c], n) : barrierSum(s.options[c], n), right: ends[c] === top, mine: c === choice }))
+  const ok = rows[choice].right, later = outs[ends.indexOf(top)] < Math.max(...outs)
+  return { ok, title: ok ? 'Right' : 'Not the best one', rows, note: later ? 'The smaller number wins here, because of what comes next.' : undefined }
 }
 /** A full road for a region. Of a few drawn, it takes the one that calls for the most of what the five steps practise. */
 export const fullRoad = (region: Region, seed: () => number, kit: Kit, last?: Road): Road => {

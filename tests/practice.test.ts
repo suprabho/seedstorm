@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { BASE, greedy, rng, type Road } from '../src/math'
-import { PRACTICE, endings, fullRoad, makePractice, nextStep } from '../src/practice'
+import { BASE, apply, greedy, rng, type Road } from '../src/math'
+import { PRACTICE, endings, fullRoad, judge, makePractice, nextStep } from '../src/practice'
 import type { Region } from '../src/engine'
 import { clean, empty, merge } from '../src/save'
 import { BUILDINGS, kitFor } from '../src/town'
@@ -35,6 +35,23 @@ describe.each([['nothing built', BASE], ['everything built', kitFor(BUILDINGS.ma
     for (let i = 0; i < 25; i++) { last = fullRoad(region, seed, kit, last); expect(last.practice).toBeUndefined(); met += PRACTICE[region].filter(p => p.used(last!, kit)).length }
     expect(met / 25).toBeGreaterThan(4.6)
   }, 30000)
+})
+it('marks the choices that lead to the best end, and only those', () => {
+  for (const p of steps) for (let i = 1; i <= 30; i++) {
+    const road = makePractice(p.id, i)
+    let n = road.start
+    road.stages.forEach((s, at) => {
+      if (s.type !== 'curve') {
+        const all = s.options.map((_, c) => judge(road, at, n, c)), c = all.findIndex(v => v.ok)
+        expect(c).toBeGreaterThanOrEqual(0)
+        for (const [k, v] of all.entries()) { expect(v.rows[k].mine).toBe(true); expect(v.rows[k].right).toBe(v.ok) }
+        n = apply(s, c, n)
+      } else n = apply(s, 0, n)
+    })
+    expect(n).toBe(road.bestCount) // following every tick gives the best result there is
+    // With gates alone, the bigger number is always right.
+    if (road.stages.every(s => s.type === 'gate')) expect(judge(road, 0, road.start, 0).note).toBeUndefined()
+  }
 })
 it('keeps practice in the save, old saves included', () => {
   const { practised: _, ...old } = { ...empty(), runs: 3 }
