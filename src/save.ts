@@ -74,12 +74,19 @@ export function useSave() {
       try { await doc.current.set(JSON.parse(JSON.stringify(now.current))); setPlace('account') } catch { setPlace('device') } finally { busy.current = false }
     }, 700)
   }, [])
+  // Another tab, or the installed app, shares this storage. Joining what it saved keeps an old copy from wiping newer progress.
+  const joined = useCallback(() => { const kept = readLocal(); return kept ? merge(now.current, kept) : now.current }, [])
   const put = useCallback((s: Save) => {
     now.current = s; set(s)
     try { localStorage.setItem(KEY, JSON.stringify(s)) } catch { if (!doc.current) setPlace('none') }
     push()
   }, [push])
-  const update = useCallback((f: (s: Save) => Save) => put(f(now.current)), [put])
+  const update = useCallback((f: (s: Save) => Save) => put(f(joined())), [put, joined])
+  useEffect(() => {
+    const other = (e: StorageEvent) => { if (e.key === KEY && e.newValue) { now.current = joined(); set(now.current) } }
+    addEventListener('storage', other)
+    return () => removeEventListener('storage', other)
+  }, [joined])
   useEffect(() => {
     let gone = false
     void (async () => {

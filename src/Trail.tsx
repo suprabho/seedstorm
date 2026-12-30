@@ -21,25 +21,29 @@ const practiceOn = (i: number) => (i ? [] : PRACTICE.coast)
 export const placeOf = PLOTS.reduce<{ x: number; top: number }[]>((out, _, i) => [...out, { x: i % 2 ? 92 : 268, top: i ? out[i - 1].top + LEAVE.y + needOf(i) * EVERY + meetY(i) : 34 + practiceOn(0).length * EVERY }], [])
 export const TOWN_HEIGHT = placeOf[placeOf.length - 1].top + 264
 
-/** The building the town points to: the first one begun or affordable, or else the first one not built. */
-const aimOf = (s: Save) => {
-  const left = PLOTS.filter(p => !isBuilt(s, p.id))
-  return left.find(p => s.claimed.includes(p.id) || p.land <= freeLand(s)) ?? left[0]
+/**
+ * The building the path has reached: one already begun, or else the first not built. `ready` is when everything before its
+ * questions is done, so the Granary waits for the practice steps. Others can still be opened and built early, but the town doesn't point to them.
+ */
+export const aimOf = (s: Save) => {
+  const left = PLOTS.filter(p => !isBuilt(s, p.id)), begun = left.find(p => s.claimed.includes(p.id)), p = begun ?? left[0]
+  return p && { ...p, begun: !!begun, ready: !!begun || (p.land <= freeLand(s) && (p !== PLOTS[0] || !nextStep(s.practised, 'coast'))) }
 }
 export type Step = { kind: 'practice' | 'land' | 'question'; n: number; id?: string; done: boolean; now: boolean }
 /**
- * The way to a building: any practice steps, then enough land, then its questions. Each is done only when the player has really done it.
+ * The way to a building: any practice steps, then enough land, then its questions. The path fills in order: enough land is
+ * ticked only once the path has reached it, and the rest only when the player has really done it.
  * One step in the whole town is `now`, and it is the one the panel below the town offers.
  */
 export const stepsTo = (s: Save, i: number, region: Region = 'coast'): Step[] => {
-  const p = PLOTS[i], built = isBuilt(s, p.id), next = region === 'coast' ? nextStep(s.practised, 'coast')?.id : undefined
+  const p = PLOTS[i], built = isBuilt(s, p.id), aim = aimOf(s), next = region === 'coast' ? nextStep(s.practised, 'coast')?.id : undefined
   const right = i < BUILDINGS.length ? s.right[p.id as keyof Save['right']] ?? 0 : s.facts[p.id as keyof Save['facts']]?.length ?? 0
   const steps: Step[] = [
     ...practiceOn(i).map((q, k) => ({ kind: 'practice' as const, n: k + 1, id: q.id, done: s.practised.includes(q.id), now: q.id === next })),
-    { kind: 'land', n: 1, done: built || s.claimed.includes(p.id) || p.land <= freeLand(s), now: false },
+    { kind: 'land', n: 1, done: built || s.claimed.includes(p.id) || (aim?.id === p.id && aim.ready), now: false },
     ...Array.from({ length: needOf(i) }, (_, k) => ({ kind: 'question' as const, n: k + 1, done: built || k < right, now: false })),
   ]
-  const first = !next && aimOf(s)?.id === p.id && steps.find(q => q.kind !== 'practice' && !q.done)
+  const first = !next && aim?.id === p.id && steps.find(q => q.kind !== 'practice' && !q.done)
   if (first) first.now = true
   return steps
 }
