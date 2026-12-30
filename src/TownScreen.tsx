@@ -44,8 +44,8 @@ export function Town({ save, fresh, region, setRegion, run, practise, study, set
               <button id={`plot-${p.id}`} onClick={() => setOpen(p.id)} className="plot absolute flex cursor-pointer flex-col items-center"
                 style={{ left: placeOf[i].x - PLOT.x, top: placeOf[i].top, width: PLOT.w, height: 244 }}>
                 <Plot id={p.id} part={partOf(save, p.id)} dim={dim} className={fresh === p.id ? 'rise' : ''} />
-                <span className="absolute z-10 flex -translate-x-1/2 flex-col items-center leading-tight" style={{ left: PLOT.x, top: 214 }}>
-                  <b className="text-lg whitespace-nowrap">{p.name}</b>
+                <span className="absolute z-10 flex -translate-x-1/2 flex-col items-center leading-tight" style={{ left: PLOT.x + (i % 2 ? -20 : 20), top: 214 }}>
+                  <b className="text-center text-lg leading-[1.1] whitespace-pre">{p.name.replace(' ', '\n')}</b>
                   {!built && <span className={`rounded-full px-2.5 text-base whitespace-nowrap ${can ? 'gold font-bold text-ink' : 'bg-ink/45'}`}>{begun ? 'Keep building' : can ? 'Ready to build' : `${fmt(p.land)} land`}</span>}
                   {dim && <span className="flex items-center gap-1 rounded-full bg-ink/45 px-2.5 text-base whitespace-nowrap"><Lamp weight="fill" /> Relight</span>}
                 </span>

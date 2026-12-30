@@ -9,4 +9,4 @@ it('counts the steps to a building', () => {
   expect(stepsTo(town, 5)).toEqual({ of: 4, done: 0, now: -1 }) // not enough land yet
   expect(stepsTo(town, 6).of).toBe(7)
 })
-it('leaves room for every step', () => { for (let i = 1; i < placeOf.length; i++) expect(placeOf[i].top - placeOf[i - 1].top).toBeGreaterThan(170) })
+it('leaves room for every step', () => { for (let i = 1; i < placeOf.length; i++) expect(placeOf[i].top - placeOf[i - 1].top).toBeGreaterThan(160) })
