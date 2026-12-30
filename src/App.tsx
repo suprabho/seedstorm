@@ -1,7 +1,7 @@
 import { ArrowClockwise, ArrowCounterClockwise, ArrowRight, Buildings, House, PaperPlaneTilt, Pause, Play, Shuffle, SpeakerHigh, SpeakerSlash } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
 import { Game, type Hud, type Region, type Result } from './engine'
-import { CURVES, makeRoad, type Barrier, type Curve, type Kit, type Road, type Step } from './math'
+import { CURVES, freshRoad, type Barrier, type Curve, type Kit, type Road, type Step } from './math'
 import { WorldMap } from './MapScreen'
 import { Quiz, Sliders } from './Quiz'
 import { clean, empty, freeLand, fromBackup, isBuilt, toBackup, useSave, type PlotId, type Save } from './save'
@@ -37,7 +37,7 @@ export function App() {
   const [map, setMap] = useState(false)
   const [fresh, setFresh] = useState<PlotId | null>(null)
   const [region, setRegion] = useState<Region>('coast')
-  const [road, setRoad] = useState<Road>(() => makeRoad(newSeed(), kitOf(save)))
+  const [road, setRoad] = useState<Road>(() => freshRoad(newSeed, kitOf(save)))
   const [hud, setHud] = useState<Hud | null>(null)
   const [result, setResult] = useState<Result | null>(null)
   const [paused, setPaused] = useState(false)
@@ -69,8 +69,8 @@ export function App() {
     touched.current = true; wake(); setRoad(r); setResult(null); setPlot(null); setView('road'); pause(false)
     const g = game.current!; g.rest(false); g.load(r, tripOf(latest.current, regionsOf(latest.current).includes(at) ? at : 'coast')); g.start()
   }
-  const another = () => begin(makeRoad(newSeed(), kitOf(latest.current)))
-  const runIn = (r: Region) => { setMap(false); setRegion(r); begin(makeRoad(newSeed(), kitOf(latest.current)), r) }
+  const another = () => begin(freshRoad(newSeed, kitOf(latest.current), road))
+  const runIn = (r: Region) => { setMap(false); setRegion(r); begin(freshRoad(newSeed, kitOf(latest.current), road), r) }
   const town = () => { touched.current = true; pause(false); setResult(null); setPlot(null); setView('town') }
   const study = (id: PlotId) => {
     wake(); touched.current = true; setFresh(null); setPlot(id)
@@ -112,6 +112,7 @@ export function App() {
             <li>Drag anywhere, or use the arrow keys, to steer.</li>
             <li>In a gate, <b>n</b> is the number of shapes you have.</li>
             <li>Stones cost shapes, so break the cheapest. A geode is free if your count divides exactly.</li>
+            <li>Your count can be a decimal or go below zero, where your shapes turn dark. You need to climb back to win.</li>
             <li>The land you clear is where you build your town.</li>
           </ul>
           {broken
@@ -195,8 +196,8 @@ function Results({ result, road, save, again, fresh, town }: { result: Result; r
         <p className="mt-3 rounded-2xl bg-white/14 px-4 py-2 text-xl"><b>+{fmt(result.cleared)} land.</b> You have {fmt(free)} to build on.</p>
         <Bars mine={n} need={road.monolith} best={road.bestCount} />
         {ready && <Big onClick={town}><Buildings weight="fill" /> Build the {nameOf(ready.id)}</Big>}
-        <Main onClick={won ? fresh : again}>{won ? <><Shuffle weight="bold" /> New road</> : <><ArrowClockwise weight="bold" /> Try this road again</>}</Main>
-        <Plain onClick={won ? again : fresh}>{won ? <><ArrowClockwise weight="bold" /> Same road again</> : <><Shuffle weight="bold" /> New road</>}</Plain>
+        <Main onClick={fresh}><Shuffle weight="bold" /> New road</Main>
+        <Plain onClick={again}><ArrowClockwise weight="bold" /> {won ? 'Same road again' : 'Try this road again'}</Plain>
         {!ready && <Plain onClick={town}><House weight="fill" /> Go to town</Plain>}
         <details className="mt-5">
           <summary className="cursor-pointer py-2 text-xl font-bold">Compare with the best route</summary>
