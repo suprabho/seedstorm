@@ -1,5 +1,9 @@
 export type Poly = { pts: [number, number][]; fill: string; alpha: number }
 export type Thing = unknown[]
+export type Solid = { F: { n: number[]; p: number[][] }[]; c: string; [k: string]: unknown }
+export function hull(p: number[][], c: string, o?: object): Solid
+export function solid(kind: string, r: number, c: string, z?: number, o?: object): Solid
+export function project(p: number[]): [number, number]
 export const PAL: Record<string, string>
 export function bake(t: Thing, o?: { ordered?: boolean }): Poly[]
 export function seed(c?: string, s?: number, z?: number): Thing

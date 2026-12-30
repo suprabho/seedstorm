@@ -109,7 +109,7 @@ export const lockStone=()=>[prism(6,1,1,0,.5,PAL.stone),prism(6,.86,.86,.5,.72,P
 export const iceWall=(w=5)=>Object.assign(Array.from({length:Math.round(w)},(_,i)=>{const u=i-w/2,h=1.5+((i*7)%4)*.28;
   return hull([[u,-.35,0],[u+1,-.35,0],[u+1,.35,0],[u,.35,0],[u+.1,-.35,h],[u+.9,-.35,h+.3],[u+.9,.35,h+.3],[u+.1,.35,h]].map(p=>road(...p)),PAL.ice,{alpha:.74})}),{ordered:true});
 export const monolith=()=>[box(-1.7,-1.7,0,1.7,1.7,.5,PAL.stoneB),box(-1.35,-1.35,.5,1.35,1.35,1,PAL.stone),
-  hull([[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1],[-.62,-.62,5],[.62,-.62,5],[.62,.62,5],[-.62,.62,5]],PAL.stoneC),hull([[-.62,-.62,5],[.62,-.62,5],[.62,.62,5],[-.62,.62,5],[0,0,5.9]],PAL.gate)];
+  hull([[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1],[-.62,-.62,5],[.62,-.62,5],[.62,.62,5],[-.62,.62,5]],PAL.shadow),hull([[-.62,-.62,5],[.62,-.62,5],[.62,.62,5],[-.62,.62,5],[0,0,5.9]],PAL.gate)];
 export const chunk=(sd=1,c=PAL.stoneC,s=.22)=>{const r=rng(sd*31+7),q=()=>s*(.6+r()*.8);const a=[q(),q(),q()],t=r()*6,co=Math.cos(t),si=Math.sin(t),e=r()*2,ce=Math.cos(e),se=Math.sin(e);
   return[hull(V.cube.map(p=>{let[x,y,z]=[p[0]*a[0]*1.7,p[1]*a[1]*1.7,p[2]*a[2]*1.7];[x,y]=[x*co-y*si,x*si+y*co];[y,z]=[y*ce-z*se,y*se+z*ce];return[x,y,z]}),c)]};
 export const crackedStone=(size=2,sd=1,gap=.14)=>stone(size,sd).map(s=>{const b=bb(s),m=(size+1)*.31;return move(s,(b[0]+.31)*gap/m*1.4,(b[1]+.31)*gap/m*1.4)});

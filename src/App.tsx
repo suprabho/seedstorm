@@ -209,7 +209,7 @@ function Bars({ mine, need, best }: { mine: number; need: number; best: number }
   const max = Math.max(mine, best)
   return (
     <div className="mt-4 space-y-2 text-lg">
-      {([['You', mine, 'gold'], ['Monolith', need, 'bg-[linear-gradient(#e6e3f7,#a7a9d4)]'], ['Best', best, 'bg-[linear-gradient(#74e3a4,#0b8c93)]']] as const).map(([k, v, c]) => (
+      {([['You', mine, 'gold'], ['Monolith', need, 'bg-[linear-gradient(#a393f2,#4a3d96)]'], ['Best', best, 'bg-[linear-gradient(#74e3a4,#0b8c93)]']] as const).map(([k, v, c]) => (
         <div key={k} className="grid grid-cols-[5.5rem_1fr_4.5rem] items-center gap-2">
           <span>{k}</span><span className={`block h-5 rounded ${c}`} style={{ width: `${Math.max(2, (v / max) * 100)}%` }} /><b className="text-right tabular-nums">{fmt(v)}</b>
         </div>

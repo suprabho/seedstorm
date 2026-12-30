@@ -40,5 +40,11 @@ export const sfx = {
   gate: (up: boolean) => (up ? [4, 7, 9] : [4, 2, 0]).forEach((n, i) => tone(pitch(n), 0.4, 0.2, 'triangle', i * 0.06)),
   rumble: () => burst(0.12, 0.4, 500),
   finale: () => { burst(1.6, 1, 3000); tone(90, 1.4, 0.9, 'sine', 0, 28); for (let i = 0; i < 12; i++) tone(pitch(i), 0.9, 0.16, 'triangle', 0.15 + i * 0.07) },
+  // The Monolith: a block tears off, a block lands, it draws breath, its crown bursts, or it holds.
+  crack: (i: number) => { burst(0.28, 0.8, 4200); tone(pitch(i + 2), 0.5, 0.2); tone(150, 0.3, 0.5, 'sine', 0, 55) },
+  thud: () => { burst(0.2, 0.3, 700); tone(80, 0.18, 0.3, 'sine', 0, 36) },
+  charge: (s: number) => { tone(70, s, 0.4, 'sine', 0, 420); tone(140, s, 0.12, 'triangle', 0, 1250) },
+  shine: () => { burst(0.5, 0.3, 7000); for (let i = 0; i < 9; i++) tone(pitch(9 + i), 1.1, 0.11, 'triangle', i * 0.045) },
+  hold: () => { burst(0.35, 0.7, 900); tone(130, 0.7, 0.5, 'sine', 0, 48) },
   tick: () => tone(660, 0.04, 0.05, 'square'),
 }
