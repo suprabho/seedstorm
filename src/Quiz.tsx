@@ -1,6 +1,6 @@
 import { ArrowRight, Backspace, Check, House, Path, X } from '@phosphor-icons/react'
 import { useEffect, useMemo, useState } from 'react'
-import { CURVES, FIELD_LENGTH, rng, wave, type Curve } from './math'
+import { CURVES, FIELD_LENGTH, rng, wave, type Curve, type Slider } from './math'
 import { Plot } from './Plot'
 import { answerText, ask, isRight, type Answer, type Question } from './questions'
 import { FACTS_NEEDED, NEED, isBuilt, type PlotId, type Save } from './save'
@@ -158,8 +158,8 @@ function Graph({ q, submit }: { q: Extract<Question, { kind: 'graph' }>; submit:
     </div>
   )
 }
-export function Sliders({ curve, onChange }: { curve: Curve; onChange: (c: Curve) => void }) {
-  return <>{CURVES[curve.kind].sliders.map(s => (
+export function Sliders({ curve, onChange, sliders = CURVES[curve.kind].sliders }: { curve: Curve; onChange: (c: Curve) => void; sliders?: Slider[] }) {
+  return <>{sliders.map(s => (
     <label key={s.key} className="grid grid-cols-[6.5rem_1fr_3.4rem] items-center gap-3 text-lg">
       <span><b>{s.key}</b> <span className="text-[#cfcaf0]">{s.name}</span></span>
       <input id={`curve-${s.key}`} type="range" min={s.min} max={s.max} step={s.step} value={curve[s.key]} onChange={e => onChange({ ...curve, [s.key]: +e.target.value })} />

@@ -41,12 +41,12 @@ export type Barrier =
   | { kind: 'obsidian'; cost: number }
   | { kind: 'ice'; times: number; power: number }
 export type CurveKind = 'line' | 'parabola' | 'sine'
-export type Curve = { kind: CurveKind; a: number; b: number; c: number }
+export type Curve = { kind: CurveKind | 'arc'; a: number; b: number; c: number }
 export type Field = { answer: Curve; stones: { x: number; y: number; target: boolean }[]; total: number }
 export type Stage =
   | { type: 'gate'; options: [Gate, Gate] }
   | { type: 'wall'; options: [Barrier, Barrier, Barrier] }
-  | { type: 'curve'; field: Field }
+  | { type: 'curve'; kind: CurveKind; seed: number } // its stones are laid when the troop arrives, from where it stands
 export type Step = { label: string; before: number; after: number; type: Stage['type'] }
 export type Road = { seed: number; start: number; stages: Stage[]; monolith: number; best: Step[]; bestCount: number }
 
@@ -110,19 +110,20 @@ export const stepLabel = (s: Stage, choice: number) =>
 
 // ---- curves: x runs up the road, y across it ----
 export const FIELD_LENGTH = 8
-export const HIT = 0.5
 export const wave = ({ kind, a, b, c }: Curve, x: number) =>
-  kind === 'line' ? a * x + b : kind === 'parabola' ? a * (x - b) ** 2 + c : a * Math.sin(b * x) + c
+  kind === 'line' ? a * x + b : kind === 'parabola' ? a * (x - b) ** 2 + c : kind === 'arc' ? a * x * (x - b) + c : a * Math.sin(b * x) + c
 const num = (n: number) => String(n).replace('-', '−')
 const lead = (n: number) => (n === 1 ? '' : n === -1 ? '−' : num(n))
 const tail = (n: number) => (n === 0 ? '' : n < 0 ? ` − ${-n}` : ` + ${n}`)
 export type Slider = { key: 'a' | 'b' | 'c'; name: string; min: number; max: number; step: number }
-export const CURVES: Record<CurveKind, { start: Curve; text: (k: Curve) => string; sliders: Slider[] }> = {
+export const CURVES: Record<Curve['kind'], { start: Curve; text: (k: Curve) => string; sliders: Slider[] }> = {
   line: { start: { kind: 'line', a: 0, b: 0, c: 0 }, text: k => (k.a === 0 ? `y = ${num(k.b)}` : `y = ${lead(k.a)}x${tail(k.b)}`),
     sliders: [{ key: 'a', name: 'slope', min: -1, max: 1, step: 0.25 }, { key: 'b', name: 'start', min: -4, max: 4, step: 0.5 }] },
   parabola: { start: { kind: 'parabola', a: 0.125, b: 2, c: 0 }, text: k => `y = ${lead(k.a)}(x${tail(-k.b)})²${tail(k.c)}`,
     sliders: [{ key: 'a', name: 'bend', min: -0.5, max: 0.5, step: 0.125 }, { key: 'b', name: 'turn at', min: 0, max: 8, step: 1 }, { key: 'c', name: 'shift', min: -4, max: 4, step: 0.5 }] },
-  sine: { start: { kind: 'sine', a: 1, b: 0.5, c: 0 }, text: k => `y = ${lead(k.a)} sin(${lead(k.b)}x)${tail(k.c)}`.replace('=  ', '= ').replace('− sin', '−sin'),
+  // The same parabola, written so that c is where it starts and b is where it comes back level with that.
+  arc: { start: { kind: 'arc', a: 0.125, b: 8, c: 0 }, text: k => (k.a === 0 ? `y = ${num(k.c)}` : `y = ${lead(k.a)}x${k.b === 0 ? '²' : `(x − ${k.b})`}${tail(k.c)}`), sliders: [] },
+  sine: { start: { kind: 'sine', a: 1, b: 0.5, c: 0 }, text: k => k.a === 0 ? `y = ${num(k.c)}` : `y = ${lead(k.a)} sin(${lead(k.b)}x)${tail(k.c)}`.replace('=  ', '= ').replace('− sin', '−sin'),
     sliders: [{ key: 'a', name: 'height', min: -3, max: 3, step: 0.5 }, { key: 'b', name: 'ripples', min: 0.25, max: 1.75, step: 0.25 }, { key: 'c', name: 'shift', min: -2, max: 2, step: 0.5 }] },
 }
 /** A curve worth finding: never flat, and always on the road. */
@@ -135,23 +136,58 @@ export const makeCurve = (r: Rng, kind: CurveKind): Curve => {
     if (Math.max(...ys.map(Math.abs)) <= 3.6 && Math.max(...ys) - Math.min(...ys) > 2.4) return k
   }
 }
-export const touches = (k: Curve, p: { x: number; y: number }) => {
-  for (let x = Math.max(0, p.x - 0.6); x <= Math.min(FIELD_LENGTH, p.x + 0.6); x += 0.05)
-    if (Math.hypot(x - p.x, wave(k, x) - p.y) <= HIT) return true
+// ---- launching: on the road, a curve starts from where the troop stands ----
+/** How far across the road one unit of y is, for each unit of x up it. Keeps the path the same width on screen however it bends. */
+export const ASPECT = 44 / 34
+/** Places a troop can launch from, in units of y. */
+export const startAt = (y: number) => Math.max(-3.5, Math.min(3.5, Math.round(y * 2) / 2)) || 0
+/** Half the width of the path. Troops fill an area, so four times as many cut a path twice as wide, up to 400. */
+export const halfWidth = (n: number) => Math.min(0.6, Math.max(0.25, 0.03 * Math.sqrt(Math.abs(n))))
+/** A stone breaks when the edge of the path is well into it. */
+export const reachOf = (n: number) => halfWidth(n) + 0.3
+const steps = (lo: number, hi: number, by: number) => Array.from({ length: Math.round((hi - lo) / by) + 1 }, (_, i) => lo + i * by)
+/** The tallest wave on offer. From near the edge, a wave can swing right across the road. */
+const tall = (from: number) => (Math.abs(from) > 2 ? 6 : 4)
+/** Straight ahead, and what can be changed about it. The start itself is fixed by where the troop is. */
+export const launchFrom = (kind: CurveKind, from: number): { start: Curve; sliders: Slider[] } =>
+  kind === 'line' ? { start: { kind, a: 0, b: from, c: 0 }, sliders: [{ key: 'a', name: 'slope', min: -1, max: 1, step: 0.125 }] }
+    : kind === 'sine' ? { start: { kind, a: 0, b: 1, c: from }, sliders: [{ key: 'a', name: 'height', min: -tall(from), max: tall(from), step: 0.5 }, { key: 'b', name: 'ripples', min: 0.25, max: 1.25, step: 0.125 }] }
+    : { start: { kind: 'arc', a: 0, b: 8, c: from }, sliders: [{ key: 'a', name: 'bend', min: -0.5, max: 0.5, step: 0.125 }, { key: 'b', name: 'level at', min: 0, max: 14, step: 1 }] }
+/** Every curve worth finding from this start: on the road all the way, and never nearly flat. */
+export const answersFrom = (kind: CurveKind, from: number): Curve[] => {
+  const all: Curve[] = kind === 'line' ? steps(-1, 1, 0.125).map(a => ({ kind, a, b: from, c: 0 }))
+    : kind === 'sine' ? steps(-tall(from), tall(from), 0.5).flatMap(a => steps(0.25, 1.25, 0.125).map(b => ({ kind, a, b, c: from })))
+    : steps(-0.5, 0.5, 0.125).flatMap(a => steps(4, 12, 1).map(b => ({ kind: 'arc' as const, a, b, c: from })))
+  const good = all.filter(k => { const ys = steps(0, 7.75, 0.25).map(x => wave(k, x)); return Math.max(...ys.map(Math.abs)) <= 3.9 && Math.max(...ys) - Math.min(...ys) > (kind === 'line' ? 1.8 : 2.2) })
+  // Near the edge only gentle waves stay on the road. Anywhere else, ask for real ripples.
+  const wavy = good.filter(k => k.kind === 'sine' && k.b >= 0.75)
+  return wavy.length ? wavy : good
+}
+/** Where the path stops: the top of the field, or the edge of the road if the curve leaves it first. Otherwise a wild zigzag would clear everything. */
+export const EDGE = 4.2
+export const endOf = (k: Curve) => { for (let x = 0; x < FIELD_LENGTH; x += 0.05) if (Math.abs(wave(k, x)) > EDGE) return x; return FIELD_LENGTH }
+export const touches = (k: Curve, p: { x: number; y: number }, reach: number, end = endOf(k)) => {
+  for (let x = Math.max(0, p.x - reach); x <= Math.min(end, p.x + reach); x += 0.02)
+    if (Math.hypot((x - p.x) * ASPECT, wave(k, x) - p.y) <= reach) return true
   return false
 }
-/** Kept to two decimals, so the multiplier on screen is exactly the one used. */
-export const share = (f: Field, k: Curve) => Math.min(1, Math.round((f.stones.filter(s => touches(k, s)).length / f.total) * 100) / 100)
+export const share = (f: Field, k: Curve, reach: number) => Math.min(1, Math.round((f.stones.filter(s => touches(k, s, reach)).length / f.total) * 100) / 100)
 
-export const makeField = (r: Rng, kind: CurveKind = 'sine'): Field => {
-  const answer = makeCurve(r, kind)
+/** Lays stones along a hidden curve that starts from the troop, so there is always a way to hit all of them, then a few beside it that only a wide troop reaches, then scatters more. */
+export const makeField = (r: Rng, kind: CurveKind, from: number): Field => {
+  const answer = pick(r, answersFrom(kind, from))
   const stones: Field['stones'] = Array.from({ length: 12 }, (_, i) => {
     const x = 0.3 + (i * 7.4) / 11
     return { x, y: wave(answer, x), target: true }
   })
+  for (let tries = 0, by = 0; by < 4 && tries < 60; tries++) {
+    const x = between(r, 0.8, 7.2), slope = (wave(answer, x + 0.01) - wave(answer, x - 0.01)) / 0.02 / ASPECT, d = (r() < 0.5 ? -0.8 : 0.8) / Math.hypot(1, slope)
+    const p = { x: x - (d * slope) / ASPECT, y: wave(answer, x) + d, target: false }
+    if (p.x > 0.5 && p.x < 7.7 && Math.abs(p.y) <= 3.9 && !touches(answer, p, 0.7) && touches(answer, p, reachOf(1e6)) && stones.every(s => s.target || Math.hypot((s.x - p.x) * ASPECT, s.y - p.y) > 1.2)) { stones.push(p); by++ }
+  }
   for (let tries = 0; stones.length < 20 && tries < 400; tries++) {
     const p = { x: between(r, 0.3, 7.7), y: between(r, -3.5, 3.5), target: false }
-    if (stones.every(s => Math.hypot(s.x - p.x, s.y - p.y) > 0.95) && !touches(answer, p)) stones.push(p)
+    if (stones.every(s => Math.hypot(s.x - p.x, s.y - p.y) > 0.95) && !touches(answer, p, reachOf(0))) stones.push(p)
   }
   return { answer, stones, total: 12 }
 }
@@ -256,7 +292,7 @@ export const makePlan = (r: Rng): (number | 'wall' | 'curve')[] => {
   return bag.map(b => (b === 'gate' ? Math.floor((g++ * 4) / gates) : b))
 }
 /** The first two obstacles of a road, used to keep one road from starting like the last. */
-export const opening = (road: Road) => road.stages.slice(0, 2).map(s => s.type === 'curve' ? s.field.answer.kind : `${s.type} ${s.options.map(o => o.kind).sort().join(' ')}`)
+export const opening = (road: Road) => road.stages.slice(0, 2).map(s => s.type === 'curve' ? s.kind : `${s.type} ${s.options.map(o => o.kind).sort().join(' ')}`)
 /** A new road that shares neither of its first two obstacles with the one just played. */
 export const freshRoad = (seed: () => number, kit: Kit, last?: Road): Road => {
   let road = makeRoad(seed(), kit)
@@ -302,15 +338,13 @@ export const makeRoad = (seed: number, kit: Kit = BASE): Road => {
     if (!last && greedy(road, 0.7) < road.monolith) continue
     road.best = solve(road.start, road.stages)
     if (last || road.best.every(s => s.after < 40000 && Math.abs(s.after) < 5 * Math.max(8, Math.abs(s.before)))) {
-      // Curve fields are slow to lay out and don't change the numbers, so only the road that is kept gets them.
       const r = rng(seed * 6151 + i), news = kit.curves.filter(c => kit.fresh?.includes(c))
-      for (const s of road.stages) if (s.type === 'curve') s.field = makeField(r, pick(r, news.length ? news : kit.curves))
+      for (const s of road.stages) if (s.type === 'curve') { s.kind = pick(r, news.length ? news : kit.curves); s.seed = Math.floor(r() * 1e9) }
       return road
     }
   }
 }
 
-const NO_FIELD: Field = { answer: { kind: 'line', a: 0, b: 0, c: 0 }, stones: [], total: 0 }
 const draft = (seed: number, attempt: number, kit: Kit) => {
   const r = rng(seed * 7919 + attempt * 104729)
   const start = 6 + Math.floor(r() * 15)
@@ -319,7 +353,7 @@ const draft = (seed: number, attempt: number, kit: Kit) => {
   for (const p of makePlan(r)) {
     const typical = reach[Math.floor((reach.length - 1) * 0.7)]
     const s: Stage = p === 'wall' ? { type: 'wall', options: makeWall(r, kit, typical, reach) }
-      : p === 'curve' ? { type: 'curve', field: NO_FIELD }
+      : p === 'curve' ? { type: 'curve', kind: 'line', seed: 0 }
       : { type: 'gate', options: makePair(r, kit, p, typical, reach[reach.length - 1]) }
     stages.push(s)
     const out = new Set<number>()

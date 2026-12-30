@@ -1,9 +1,9 @@
 import 'pixi.js/unsafe-eval'
-import { Application, CanvasSource, Container, Graphics, Rectangle, Sprite, Text, Texture } from 'pixi.js'
+import { AlphaFilter, Application, CanvasSource, Container, Graphics, Rectangle, Sprite, Text, Texture } from 'pixi.js'
 import { STONE, STONES, polyhedron, ringedMentor, stoneHeight, swarmKind, type Rock } from './kit/iso-stones.js'
 import { glassSprite, pool, sea } from './kit/iso-glass.js'
 import { PAL, chunk, cone, flower, gate, iceWall, tile, tree, type Thing } from './kit/iso-kit.js'
-import { CURVES, FIELD_LENGTH, apply, barrierLabel, barrierSum, fmt, gateSum, rng, share, stepLabel, touches, wave, type Barrier, type Curve, type Road, type Stage, type Step } from './math'
+import { CURVES, EDGE, FIELD_LENGTH, apply, barrierLabel, barrierSum, endOf, fmt, gateSum, halfWidth, launchFrom, makeField, reachOf, rng, share, startAt, stepLabel, touches, wave, type Barrier, type Curve, type Field, type Road, type Stage, type Step } from './math'
 import { Monolith, bakeMonolith } from './monolith'
 import { sfx } from './sound'
 
@@ -25,7 +25,7 @@ export type Hud = {
   phase: 'idle' | 'run' | 'curve' | 'fly' | 'mono' | 'done'
   n: number; progress: number; smashed: number; chain: number
   sum?: { text: string; id: number; up: boolean }
-  curve: Curve; undo: boolean
+  curve: Curve; from: number; undo: boolean
 }
 export type Region = 'coast' | 'stepwell' | 'night'
 export type Trip = { region?: Region; mentor?: boolean; petals?: boolean }
@@ -38,6 +38,8 @@ export class Game {
   private things = new Container({ sortableChildren: true })
   private over = new Container()
   private line = new Graphics()
+  private band = new Graphics() // the ground the troop will cover, at its real width
+  private mark?: Text
   private tex: Record<string, Tex> = {}
   private tiles: TileT[] = []
   private live: TileT[] = []
@@ -59,6 +61,9 @@ export class Game {
   private chain = 0; private chainT = 0; private smashed = 0
   private steps: Step[] = []
   private curve: Curve = CURVES.line.start
+  private field?: Field
+  private from = 0; private marked = NaN
+  private rising: { s: Sprite; age: number }[] = []
   private hits = 0; private total = 0
   private flyX = 0; private monoT = 0; private monoLeft = 0; private won = false
   private keys = new Set<string>()
@@ -78,7 +83,8 @@ export class Game {
     this.app.canvas.style.touchAction = 'none'
     await Promise.race([document.fonts.load('700 40px Jost'), new Promise(r => setTimeout(r, 2500))]).catch(() => {})
     this.bakeAll()
-    this.world.addChild(this.ground, this.things, this.line, this.over)
+    this.band.filters = [new AlphaFilter({ alpha: 0.5 })]
+    this.world.addChild(this.ground, this.band, this.line, this.things, this.over)
     this.app.stage.addChild(this.back, this.world)
     this.listen(host)
     this.app.ticker.add(t => this.frame(Math.min(t.deltaMS / 1000, 0.05)))
@@ -176,7 +182,8 @@ export class Game {
     this.trip = trip; this.undoable = undefined; this.undone = false; this.seaSize = ''; this.dim = REGIONS[trip.region ?? 'coast']
     for (const c of [this.ground, this.things, this.over]) c.removeChildren().forEach(k => k.destroy({ children: true }))
     this.tiles = []; this.live = []; this.objs = []; this.chunks = []; this.pool = []; this.shape = -1; this.seeds = []; this.plants = []; this.later = []
-    this.line.clear()
+    this.line.clear(); this.band.clear(); this.field = undefined; this.mark = undefined; this.marked = NaN; this.rising = []
+    this.world.setChildIndex(this.line, 2)
     this.road = road; this.random = rng(road.seed + 11); this.patch = Math.floor(this.random() * this.dim.rocks.length)
     this.si = 0; this.u = this.wantU = 0; this.v = 0; this.z = 0; this.cam = 0; this.camLift = 0
     this.n = road.start; this.steps = []; this.smashed = 0; this.chain = 0; this.hits = 0; this.total = 0; this.freeze = this.shake = this.linger = 0
@@ -187,7 +194,7 @@ export class Game {
       const at = v
       if (s.type === 'gate') this.addGate(s, i, at)
       else if (s.type === 'wall') this.addWall(s, i, at)
-      else { this.addField(s, i, at); v += FIELD_LENGTH * X_UNIT + 60 }
+      else v += FIELD_LENGTH * X_UNIT + 60
       if (s.type !== 'curve') this.addRubble(at + 110, at + GAP - 130)
       v += GAP
       return at
@@ -303,11 +310,16 @@ export class Game {
       this.put({ u, v, r: 0, s: box, kind: 'wall', size: 3, rock: b.kind === 'ice' ? undefined : b.kind, stage: i, choice: c })
     })
   }
-  private addField(s: Extract<Stage, { type: 'curve' }>, i: number, v: number) {
-    for (const p of s.field.stones) {
-      const u = p.y * Y_UNIT, at = v + p.x * X_UNIT
-      this.put({ u, v: at, r: 0, s: this.sprite(`field${1 + Math.floor(this.random() * 2)}`, u, at), kind: 'field', size: 2, stage: i, rock: FIELD })
+  /** Stones push up out of the road in front of the troop, nearest first. */
+  private addField(f: Field, i: number, v: number) {
+    for (const p of f.stones) {
+      const u = p.y * Y_UNIT, at = v + p.x * X_UNIT, s = this.sprite(`field${1 + Math.floor(this.random() * 2)}`, u, at)
+      this.put({ u, v: at, r: 0, s, kind: 'field', size: 2, stage: i, rock: FIELD })
+      if (this.calm) continue
+      s.scale.set(0); this.rising.push({ s, age: -0.1 - p.x * 0.07 })
+      this.later.push({ t: 0.1 + p.x * 0.07, f: () => this.burst(u, at, 4, 3, 0.5, FIELD) })
     }
+    sfx.rumble()
   }
   private addMonolith() {
     const v = this.endV
@@ -346,24 +358,46 @@ export class Game {
   // ---------- curve moment ----------
   setCurve(k: Curve) { this.curve = k; if (this.phase === 'curve') this.drawCurve(); this.hud() }
   private drawCurve() {
-    const s = this.road.stages[this.si]; if (s.type !== 'curve') return
-    const v0 = this.stageV[this.si], g = this.line.clear()
+    const v0 = this.stageV[this.si], g = this.axes(v0)
+    this.trace(this.band.clear(), v0).stroke({ color: PAL.seed, width: 2 * halfWidth(this.n) * Y_UNIT, cap: 'round', join: 'round' })
+    this.trace(g, v0).stroke({ color: PAL.gate, width: 5, cap: 'round', join: 'round' })
+    for (const o of this.objs) if (o.kind === 'field' && o.stage === this.si && o.alive) (o.s as Sprite).tint = this.inPath(o) ? 0xffdc7a : 0xffffff
+  }
+  private inPath(o: Thing2) { return touches(this.curve, { x: (o.v - this.stageV[this.si]) / X_UNIT, y: o.u / Y_UNIT }, reachOf(this.n)) }
+  private trace(g: Graphics, v0: number) {
+    for (let x = 0, end = endOf(this.curve); x <= end + 0.01; x += 0.1) { const p = [wave(this.curve, x) * Y_UNIT, -(v0 + x * X_UNIT)] as const; if (x === 0) g.moveTo(...p); else g.lineTo(...p) }
+    return g
+  }
+  /** On the way in, shows the y axis and the point on it the troop would launch from. */
+  private approach(v0: number) {
+    const from = startAt(this.wantU / Y_UNIT)
+    if (from === this.marked) return
+    this.marked = from
+    this.axes(v0).circle(from * Y_UNIT, -v0, 9).fill(PAL.gate)
+    if (!this.mark) { this.mark = this.label('', 26, PAL.white); this.mark.style.stroke = { color: PAL.ink, width: 6, join: 'round' }; this.over.addChild(this.mark) }
+    this.mark.text = `start ${fmt(from)}`; this.mark.position.set(clamp(from * Y_UNIT, -110, 110), -v0 - 30)
+  }
+  /** The troop stops, takes its place on the y axis, and the stones rise to meet it. */
+  private arrive(s: Extract<Stage, { type: 'curve' }>) {
+    this.from = startAt(this.wantU / Y_UNIT); this.wantU = this.from * Y_UNIT
+    this.field = makeField(rng(s.seed + this.from * 2), s.kind, this.from); this.curve = launchFrom(s.kind, this.from).start
+    this.mark?.destroy(); this.mark = undefined; this.marked = NaN
+    this.phase = 'curve'; this.undoable = undefined; this.world.setChildIndex(this.line, 3)
+    this.addField(this.field, this.si, this.stageV[this.si]); this.drawCurve(); this.hud()
+  }
+  private axes(v0: number) {
+    const g = this.line.clear()
     g.moveTo(0, -v0).lineTo(0, -(v0 + FIELD_LENGTH * X_UNIT)).stroke({ color: PAL.ink, width: 2, alpha: 0.45 })
     for (let x = 0; x <= FIELD_LENGTH; x++) g.moveTo(-5, -(v0 + x * X_UNIT)).lineTo(5, -(v0 + x * X_UNIT)).stroke({ color: PAL.ink, width: 2, alpha: 0.45 })
     g.moveTo(-4 * Y_UNIT, -v0).lineTo(4 * Y_UNIT, -v0).stroke({ color: PAL.ink, width: 2, alpha: 0.45 })
     for (let y = -4; y <= 4; y++) g.moveTo(y * Y_UNIT, -v0 - 5).lineTo(y * Y_UNIT, -v0 + 5).stroke({ color: PAL.ink, width: 2, alpha: 0.45 })
-    for (let x = 0; x <= FIELD_LENGTH + 0.01; x += 0.1) { const p = [wave(this.curve, x) * Y_UNIT, -(v0 + x * X_UNIT)] as const; if (x === 0) g.moveTo(...p); else g.lineTo(...p) }
-    g.stroke({ color: PAL.gate, width: 6, cap: 'round', join: 'round' })
-    for (const o of this.objs) if (o.kind === 'field' && o.stage === this.si && o.alive) {
-      const hit = touches(this.curve, { x: (o.v - v0) / X_UNIT, y: o.u / Y_UNIT })
-      ;(o.s as Sprite).tint = hit ? 0xffdc7a : 0xffffff
-    }
+    return g
   }
   launch() {
-    const s = this.road.stages[this.si]
-    if (this.phase !== 'curve' || s.type !== 'curve') return
-    this.hits = s.field.stones.filter(p => touches(this.curve, p)).length; this.total = s.field.total
-    this.phase = 'fly'; this.flyX = -0.6; this.world.setChildIndex(this.line, 1); this.hud()
+    const f = this.field
+    if (this.phase !== 'curve' || !f) return
+    this.hits = f.stones.filter(p => touches(this.curve, p, reachOf(this.n))).length; this.total = f.total
+    this.phase = 'fly'; this.flyX = Math.min(0, (this.v - this.stageV[this.si]) / X_UNIT); this.world.setChildIndex(this.line, 2); this.hud()
   }
 
   // ---------- the loop ----------
@@ -378,6 +412,7 @@ export class Game {
     for (let i = this.later.length - 1; i >= 0; i--) if ((this.later[i].t -= dt) <= 0) this.later.splice(i, 1)[0].f()
 
     if (this.phase === 'run') this.run(dt)
+    else if (this.phase === 'curve') { const e = 1 - Math.exp(-7 * dt); this.wantU = this.from * Y_UNIT; this.u += (this.wantU - this.u) * e; this.v += (this.stageV[this.si] - 8 - this.v) * e }
     else if (this.phase === 'fly') this.fly(dt)
     else if (this.phase === 'mono') this.siege(dt)
     this.moveSeeds(dt); this.moveChunks(dt); this.grow(dt)
@@ -400,9 +435,10 @@ export class Game {
     const near = s && s.type !== 'curve' && at - this.v < 300 // time to do the sum
     this.v += (near ? 98 : 178) * dt
     this.smashNear()
+    if (s?.type === 'curve') this.approach(at)
     if (this.v >= at - (s?.type === 'curve' ? 70 : s?.type === 'wall' ? 26 : 0)) {
       if (!s) { this.phase = 'mono'; this.monoT = 0; this.monoLeft = this.road.monolith; this.hud() }
-      else if (s.type === 'curve') { this.phase = 'curve'; this.world.setChildIndex(this.line, 2); this.wantU = this.u; this.curve = CURVES[s.field.answer.kind].start; this.undoable = undefined; this.drawCurve(); this.hud() }
+      else if (s.type === 'curve') this.arrive(s)
       else this.choose(s, s.type === 'gate' ? (this.u < 0 ? 0 : 1) : this.u < -53 ? 0 : this.u > 53 ? 2 : 1)
     }
   }
@@ -442,17 +478,17 @@ export class Game {
   private fly(dt: number) {
     const v0 = this.stageV[this.si]
     this.flyX += dt * 5.2
-    const x = Math.max(0, this.flyX), y = wave(this.curve, Math.min(x, FIELD_LENGTH))
+    const x = Math.max(0, this.flyX), y = clamp(wave(this.curve, Math.min(x, endOf(this.curve))), -EDGE, EDGE) // a curve that leaves the road ends at its edge
     this.v = v0 + this.flyX * X_UNIT; this.wantU = this.u = this.flyX < 0 ? this.u + (y * Y_UNIT - this.u) * 0.2 : y * Y_UNIT
     this.z = 26 * Math.sin(Math.min(1, x / FIELD_LENGTH) * Math.PI)
-    for (const o of this.objs) if (o.alive && o.kind === 'field' && o.stage === this.si && o.v < this.v + 8 && touches(this.curve, { x: (o.v - v0) / X_UNIT, y: o.u / Y_UNIT })) this.smash(o)
+    for (const o of this.objs) if (o.alive && o.kind === 'field' && o.stage === this.si && o.v < this.v + 8 && this.inPath(o)) this.smash(o)
     if (this.flyX >= FIELD_LENGTH + 0.2) {
       const s = this.road.stages[this.si] as Extract<Stage, { type: 'curve' }>
-      const sh = share(s.field, this.curve), hit = Math.round(sh * s.field.total)
+      const f = this.field!, sh = share(f, this.curve, reachOf(this.n)), hit = this.hits < f.total ? `${this.hits} of ${f.total}` : `${this.hits} stones`
       const [before, after] = this.step(s, 0, sh)
-      this.sum!.text = `${hit} of ${s.field.total} hit: ${fmt(before)} × ${fmt(1 + sh)} ${Math.abs(before * (1 + sh) - after) < 1e-6 ? '=' : '≈'} ${fmt(after)}`
+      this.sum!.text = `${hit} hit: ${fmt(before)} × ${fmt(1 + sh)} ${Math.abs(before * (1 + sh) - after) < 1e-6 ? '=' : '≈'} ${fmt(after)}`
       sfx.gate(true)
-      this.line.clear(); this.z = 0
+      this.line.clear(); this.band.clear(); this.field = undefined; this.z = 0
       // What the curve missed crumbles once the swarm is through, so the way ahead is clear.
       for (const o of this.objs) if (o.alive && o.kind === 'field' && o.stage === this.si) { (o.s as Sprite).tint = 0xffffff }
       this.si++; this.phase = 'run'; this.wantU = clamp(this.u, -HALF + 26, HALF - 26); this.syncSeeds(); this.hud()
@@ -549,6 +585,11 @@ export class Game {
       t.s.y = -t.v - Math.sin(p * Math.PI) * 9
       if (p >= 1) this.live.splice(i, 1)
     }
+    for (let i = this.rising.length - 1; i >= 0; i--) {
+      const p = this.rising[i]; p.age += dt
+      if (p.age > 0) p.s.scale.set(springy(Math.min(1, p.age / 0.5)))
+      if (p.age >= 0.5) { p.s.scale.set(1); this.rising.splice(i, 1) }
+    }
     for (const p of this.plants) if (p.age < 0.7) { p.age += dt; if (p.age > 0) p.s.scale.set(springy(Math.min(1, p.age / 0.6))) }
   }
 
@@ -574,12 +615,13 @@ export class Game {
     while (this.seeds.length > want) { const q = this.seeds.pop()!; if (Math.random() < 0.6) this.plant(q.u, q.v); q.s.destroy() }
   }
   private moveSeeds(dt: number) {
-    const N = this.seeds.length, spread = Math.min(9, 96 / Math.sqrt(N || 1))
-    const siege = this.phase === 'mono' || this.mono.breathing, flying = this.phase === 'fly'
+    const N = this.seeds.length, siege = this.phase === 'mono' || this.mono.breathing, flying = this.phase === 'fly', aimed = flying || this.phase === 'curve'
+    // To launch, the troop draws in to the width of the path it will cut.
+    const spread = aimed ? (halfWidth(this.n) * Y_UNIT) / Math.sqrt(Math.max(1, N)) : Math.min(9, 96 / Math.sqrt(N || 1))
     if (this.mono.breathing) this.monoT += dt // the storm keeps turning while the Monolith holds its breath
     for (const q of this.seeds) {
       // Sunflower spacing: each seed sits one golden angle on from the last.
-      const r = spread * Math.sqrt(q.k + 0.5) * (flying ? 0.62 : 1), a = q.k * GOLDEN + this.time * 0.35
+      const r = spread * Math.sqrt(q.k + 0.5), a = q.k * GOLDEN + this.time * 0.35
       let tu = this.u + Math.cos(a) * r, tv = this.v + Math.sin(a) * r * 0.62
       let tz = this.z + 5 + Math.abs(Math.sin(this.time * 7 + q.k * 1.7)) * 7
       if (siege) {
@@ -629,13 +671,13 @@ export class Game {
     for (const o of this.objs) if (o.alive) o.s.visible = o.v > lo && o.v < hi
     for (const p of this.plants) p.s.visible = -p.s.y > lo && -p.s.y < hi
     this.badge.visible = this.phase === 'run' || this.phase === 'fly' || this.phase === 'idle' || this.phase === 'curve'
-    this.shade!.position.set(this.u, -this.v); this.shade!.scale.set((this.radius + 12) / 46); { const off = this.phase === 'mono' || this.mono.breathing; this.shade!.alpha = off ? 0 : Math.min(1, this.shade!.alpha + 0.04) }
+    this.shade!.position.set(this.u, -this.v); this.shade!.scale.set(((this.phase === 'curve' || this.phase === 'fly' ? halfWidth(this.n) * Y_UNIT : this.radius) + 12) / 46); { const off = this.phase === 'mono' || this.mono.breathing; this.shade!.alpha = off ? 0 : Math.min(1, this.shade!.alpha + 0.04) }
     if (this.mentor) {
       this.mentor.position.set(clamp(this.u + this.radius + 34, -HALF, HALF), -this.v - 46 - this.z - Math.sin(this.time * 2.2) * 5)
       this.mentor.zIndex = -this.v + 2; this.mentor.visible = this.phase !== 'mono' && !this.mono.breathing; this.mentor.alpha = this.undone ? 0.45 : 1
     }
     this.badge.text = fmt(this.n)
-    this.badge.position.set(clamp(this.u, -120, 120), -this.v - this.z + this.radius * 0.7 + 30)
+    this.badge.position.set(clamp(this.u, -120, 120), -this.v - this.z + (this.phase === 'curve' ? 20 : this.radius * 0.7) + 30)
     this.world.pivot.set(this.jx, this.jy)
     const p = clamp(this.v / this.endV, 0, 1)
     if (Math.abs(p - this.lastP) > 0.004) { this.lastP = p; this.hud() }
@@ -648,7 +690,7 @@ export class Game {
     this.world.pivot.set(this.jx, this.jy)
   }
   private hud() {
-    this.onHud({ phase: this.phase, n: this.n, progress: clamp(this.v / this.endV, 0, 1), smashed: this.smashed, chain: this.chain, sum: this.sum, curve: this.curve, undo: !!this.undoable })
+    this.onHud({ phase: this.phase, n: this.n, progress: clamp(this.v / this.endV, 0, 1), smashed: this.smashed, chain: this.chain, sum: this.sum, curve: this.curve, from: this.from, undo: !!this.undoable })
   }
 }
 

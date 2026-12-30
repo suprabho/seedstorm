@@ -1,4 +1,4 @@
-import { CURVES, choose, makeCurve, rng, wave, type Curve, type Rng } from './math'
+import { CURVES, choose, makeCurve, rng, wave, type Curve, type CurveKind, type Rng } from './math'
 import type { BuildingId } from './town'
 
 /** `why` is the worked answer. `check` tests an answer in a different way from how it was made, for the test suite. */
@@ -35,7 +35,7 @@ const order = (r: Rng, ask: string, values: Record<string, number>, why: string)
   while (items.join() === answer.join()) items = mix(r, answer)
   return { kind: 'order', ask, items, answer, values, why }
 }
-const graph = (r: Rng, kind: Curve['kind'], why: (k: Curve) => string): Question => { const target = makeCurve(r, kind); return { kind: 'graph', ask: 'Match the dotted curve.', target, why: why(target) } }
+const graph = (r: Rng, kind: CurveKind, why: (k: Curve) => string): Question => { const target = makeCurve(r, kind); return { kind: 'graph', ask: 'Match the dotted curve.', target, why: why(target) } }
 
 export const QUESTIONS: Record<BuildingId, Make[]> = {
   granary: [
