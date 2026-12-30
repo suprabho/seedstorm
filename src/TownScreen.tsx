@@ -1,5 +1,5 @@
 import { GearSix, Lamp, MapTrifold, Plant, Play, Question } from '@phosphor-icons/react'
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Region } from './engine'
 import { sea } from './kit/iso-glass.js'
 import { PLOT, Plot } from './Plot'
@@ -36,21 +36,21 @@ export function Town({ save, fresh, region, setRegion, run, practise, study, set
       <canvas ref={back} aria-hidden className="absolute inset-0 size-full" />
       <div ref={list} className="absolute inset-0 isolate overflow-x-hidden overflow-y-auto pt-[max(.75rem,var(--sat))] pb-[calc(18rem+var(--sab))]">
         <div className="relative mx-auto w-[360px]" style={{ height: TOWN_HEIGHT }}>
+          {PLOTS.map((p, i) => <Trail key={p.id} i={i} save={save} go={(id, next) => { if (next && save.claimed.includes(id)) study(id); else setOpen(id) }} />)}
           {PLOTS.map((p, i) => {
             const built = isBuilt(save, p.id), begun = save.claimed.includes(p.id), dim = isDim(save, p.id), can = begun || free >= p.land
             return (
-              <Fragment key={p.id}>
-              <Trail i={i} save={save} go={(id, next) => { if (next && begun) study(id); else setOpen(id) }} />
-              <button id={`plot-${p.id}`} onClick={() => setOpen(p.id)} className="plot absolute flex cursor-pointer flex-col items-center"
+              <button key={p.id} id={`plot-${p.id}`} onClick={() => setOpen(p.id)} className="plot pointer-events-none absolute flex cursor-pointer flex-col items-center"
                 style={{ left: placeOf[i].x - PLOT.x, top: placeOf[i].top, width: PLOT.w, height: 244 }}>
                 <Plot id={p.id} part={partOf(save, p.id)} dim={dim} className={fresh === p.id ? 'rise' : ''} />
-                <span className="absolute z-10 flex -translate-x-1/2 flex-col items-center leading-tight" style={{ left: PLOT.x + (i % 2 ? -20 : 20), top: 214 }}>
+                {/* Only the building itself takes taps, so the steps beside it can be tapped too. */}
+                <span className="pointer-events-auto absolute [clip-path:polygon(30%_0,70%_0,70%_50%,100%_68%,100%_78%,50%_100%,0_78%,0_68%,30%_50%)]" style={{ left: PLOT.x - 94, top: PLOT.y - 130, width: 188, height: 194 }} />
+                <span className="pointer-events-auto absolute z-10 flex -translate-x-1/2 flex-col items-center leading-tight" style={{ left: PLOT.x + (i % 2 ? -20 : 20), top: 214 }}>
                   <b className="text-center text-lg leading-[1.1] whitespace-pre">{p.name.replace(' ', '\n')}</b>
                   {!built && <span className={`rounded-full px-2.5 text-base whitespace-nowrap ${can ? 'gold font-bold text-ink' : 'bg-ink/45'}`}>{begun ? 'Keep building' : can ? 'Ready to build' : `${fmt(p.land)} land`}</span>}
                   {dim && <span className="flex items-center gap-1 rounded-full bg-ink/45 px-2.5 text-base whitespace-nowrap"><Lamp weight="fill" /> Relight</span>}
                 </span>
               </button>
-              </Fragment>
             )
           })}
         </div>
