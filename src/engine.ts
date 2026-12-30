@@ -397,7 +397,7 @@ export class Game {
     for (let i = this.later.length - 1; i >= 0; i--) if ((this.later[i].t -= dt) <= 0) this.later.splice(i, 1)[0].f()
 
     if (this.phase === 'run') this.run(dt)
-    else if (this.phase === 'curve') { const e = 1 - Math.exp(-7 * dt); this.u += (this.wantU - this.u) * e; this.v += (this.stageV[this.si] - 8 - this.v) * e }
+    else if (this.phase === 'curve') { const e = 1 - Math.exp(-7 * dt); this.wantU = this.from * Y_UNIT; this.u += (this.wantU - this.u) * e; this.v += (this.stageV[this.si] - 8 - this.v) * e }
     else if (this.phase === 'fly') this.fly(dt)
     else if (this.phase === 'mono') this.siege(dt)
     this.moveSeeds(dt); this.moveChunks(dt); this.grow(dt); this.place(); this.jolt(real)
