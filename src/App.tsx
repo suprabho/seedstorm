@@ -1,7 +1,7 @@
 import { ArrowClockwise, ArrowCounterClockwise, ArrowRight, Buildings, House, PaperPlaneTilt, Pause, Play, Shuffle, SpeakerHigh, SpeakerSlash } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
 import { Game, type Hud, type Region, type Result } from './engine'
-import { CURVES, freshRoad, type Barrier, type Curve, type Kit, type Road, type Step } from './math'
+import { CURVES, halfWidth, launchFrom, freshRoad, type Barrier, type Curve, type Kit, type Road, type Step } from './math'
 import { Quiz, Sliders } from './Quiz'
 import { clean, empty, freeLand, fromBackup, isBuilt, toBackup, useSave, type PlotId, type Save } from './save'
 import { setMuted, sfx, wake } from './sound'
@@ -118,7 +118,7 @@ export function App() {
         </section>
       )}
 
-      {playing && phase === 'curve' && hud && <CurvePanel curve={hud.curve} onChange={k => { game.current?.setCurve(k); sfx.tick() }} onLaunch={() => { wake(); game.current?.launch() }} />}
+      {playing && phase === 'curve' && hud && <CurvePanel curve={hud.curve} from={hud.from} n={hud.n} onChange={k => { game.current?.setCurve(k); sfx.tick() }} onLaunch={() => { wake(); game.current?.launch() }} />}
 
       {view === 'road' && paused && (
         <div className="absolute inset-0 grid place-items-center overflow-y-auto bg-ink/30 p-6">
@@ -144,12 +144,12 @@ export function App() {
   )
 }
 
-function CurvePanel({ curve, onChange, onLaunch }: { curve: Curve; onChange: (c: Curve) => void; onLaunch: () => void }) {
+function CurvePanel({ curve, from, n, onChange, onLaunch }: { curve: Curve; from: number; n: number; onChange: (c: Curve) => void; onLaunch: () => void }) {
   return (
     <section className="absolute inset-x-0 bottom-0 mx-auto max-w-xl glass rounded-t-3xl px-5 pt-4 pb-[max(1.25rem,calc(var(--sab)+.5rem))]">
       <h2 className="text-center text-2xl font-bold tabular-nums">{CURVES[curve.kind].text(curve)}</h2>
-      <p className="mb-1 text-center text-[#cfcaf0]">Shape the curve to hit the most stones.</p>
-      <Sliders curve={curve} onChange={onChange} />
+      <p className="mb-1 text-center text-[#cfcaf0]">You start at {fmt(from)} and cut a path {(2 * halfWidth(n)).toFixed(1)} wide. Hit 12 stones to double.</p>
+      <Sliders curve={curve} onChange={onChange} sliders={launchFrom(curve.kind === 'line' || curve.kind === 'sine' ? curve.kind : 'parabola', from).sliders} />
       <Big onClick={onLaunch}><PaperPlaneTilt weight="fill" /> Launch</Big>
     </section>
   )

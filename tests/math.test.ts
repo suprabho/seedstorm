@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BASE, apply, barrierCost, barrierSum, choose, gateSum, greedy, isPrime, makeField, makeRoad, rng, share, tidy, wave, type Gate, type CurveKind, type Kit, type Road } from '../src/math'
+import { BASE, apply, barrierCost, barrierSum, choose, endOf, gateSum, greedy, halfWidth, isPrime, launchFrom, makeField, makeRoad, reachOf, rng, share, startAt, tidy, touches, wave, type Gate, type CurveKind, type Kit, type Road } from '../src/math'
 import { BUILDINGS, kitFor } from '../src/town'
 
 const kits: [string, Kit][] = [['nothing built', BASE], ...BUILDINGS.map(b => [b.name, kitFor([b.id], [b.id])] as [string, Kit]), ['everything built', kitFor(BUILDINGS.map(b => b.id), ['weatherTower'])]]
@@ -23,7 +23,7 @@ describe.each(kits)('roads with %s', (_name, kit) => {
     for (const r of roads) for (const s of r.stages) {
       if (s.type === 'gate') for (const g of s.options) { expect(kit.gates).toContain(g.kind); used.add(g.kind) }
       if (s.type === 'wall') for (const b of s.options) { expect(kit.stones).toContain(b.kind); used.add(b.kind) }
-      if (s.type === 'curve') { expect(kit.curves).toContain(s.field.answer.kind); used.add(s.field.answer.kind) }
+      if (s.type === 'curve') { expect(kit.curves).toContain(s.kind); used.add(s.kind) }
     }
     for (const f of kit.fresh ?? []) expect([...used]).toContain(f)
   })
@@ -42,19 +42,52 @@ describe('stones', () => {
     expect(choose(9, 3)).toBe(84)
   })
 })
+const STARTS = Array.from({ length: 15 }, (_, i) => i / 2 - 3.5)
 describe.each(['line', 'parabola', 'sine'] as CurveKind[])('%s fields', kind => {
-  it('are fully cleared by their hidden answer, and not by a flat line', () => {
-    const r = rng(5)
-    for (let i = 0; i < 150; i++) {
-      const f = makeField(r, kind)
-      expect(share(f, f.answer)).toBe(1)
-      expect(share(f, { kind: 'line', a: 0, b: 0, c: 0 })).toBeLessThan(0.75)
+  it.each(STARTS)('can be fully cleared from %d with the sliders, by the smallest troop', from => {
+    const r = rng(5), { sliders } = launchFrom(kind, from)
+    let small = 0, big = 0
+    for (let i = 0; i < 25; i++) {
+      const f = makeField(r, kind, from), k = f.answer
+      expect(wave(k, 0)).toBe(from)
+      expect(share(f, k, reachOf(0))).toBe(1)
+      const hits = (n: number) => f.stones.filter(s => touches(k, s, reachOf(n))).length
+      small += hits(0); big += hits(1e6)
+      for (const s of sliders) { expect(k[s.key]).toBeGreaterThanOrEqual(s.min); expect(k[s.key]).toBeLessThanOrEqual(s.max); expect(Number.isInteger((k[s.key] - s.min) / s.step)).toBe(true) }
     }
+    // The same aim breaks more stones with a bigger troop.
+    expect(small / 25).toBeLessThan(12.1); expect(big / 25).toBeGreaterThan(14)
   })
+  it('still need aiming, however big the troop', () => {
+    const r = rng(7), mean = (n: number) => {
+      const got = STARTS.flatMap(from => Array.from({ length: 12 }, () => {
+        const f = makeField(r, kind, from), { start, sliders } = launchFrom(kind, from), k = { ...start }
+        for (const s of sliders) k[s.key] = s.min + s.step * Math.floor(r() * ((s.max - s.min) / s.step + 1))
+        return [share(f, start, reachOf(n)), share(f, k, reachOf(n))]
+      }))
+      return [0, 1].map(i => got.reduce((a, g) => a + g[i], 0) / got.length)
+    }
+    const small = mean(20), big = mean(1e5)
+    for (const i of [0, 1]) { expect(big[i]).toBeGreaterThan(small[i]); expect(big[i]).toBeLessThan(0.65) }
+  })
+  it('have no setting that always doubles', () => {
+    for (const from of STARTS) {
+      const r = rng(3), fields = Array.from({ length: 24 }, () => makeField(r, kind, from)), { start, sliders: [p, q] } = launchFrom(kind, from)
+      for (let a = p.min; a <= p.max; a += p.step) for (let b = q?.min ?? start.b; b <= (q?.max ?? start.b); b += q?.step ?? 1)
+        expect(fields.reduce((t, f) => t + share(f, { ...start, a, b }, reachOf(1e6)), 0) / fields.length).toBeLessThan(0.97)
+    }
+  }, 30000)
+})
+it('a bigger troop cuts a wider path, up to a limit', () => {
+  expect(halfWidth(400)).toBeCloseTo(2 * halfWidth(100)); expect(halfWidth(-400)).toBe(halfWidth(400))
+  expect(halfWidth(0)).toBe(0.25); expect(halfWidth(1e6)).toBe(0.6)
+  expect(endOf({ kind: 'line', a: 1, b: 0, c: 0 })).toBeCloseTo(4.25); expect(touches({ kind: 'line', a: 1, b: 0, c: 0 }, { x: 6, y: 6 }, 0.5)).toBe(false)
+  expect([startAt(9), startAt(-0.1), startAt(1.3)]).toEqual([3.5, 0, 1.5])
 })
 it('curves match their formulas', () => {
   expect(wave({ kind: 'sine', a: 2, b: 1, c: 1 }, Math.PI / 2)).toBeCloseTo(3)
   expect(wave({ kind: 'parabola', a: 0.5, b: 3, c: 1 }, 5)).toBe(3)
+  expect(wave({ kind: 'arc', a: 0.25, b: 6, c: 2 }, 6)).toBe(2)
   expect(wave({ kind: 'line', a: 0.5, b: -1, c: 0 }, 4)).toBe(1)
 })
 describe('counts', () => {
