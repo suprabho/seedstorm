@@ -2,6 +2,7 @@ import { ArrowClockwise, ArrowCounterClockwise, ArrowRight, Buildings, House, Pa
 import { useEffect, useRef, useState } from 'react'
 import { Game, type Hud, type Region, type Result } from './engine'
 import { CURVES, halfWidth, launchFrom, freshRoad, type Barrier, type Curve, type Kit, type Road, type Step } from './math'
+import { WorldMap } from './MapScreen'
 import { Quiz, Sliders } from './Quiz'
 import { clean, empty, freeLand, fromBackup, isBuilt, toBackup, useSave, type PlotId, type Save } from './save'
 import { setMuted, sfx, wake } from './sound'
@@ -33,6 +34,7 @@ export function App() {
   const [view, setView] = useState<'town' | 'road'>(() => (save.runs || save.claimed.length ? 'town' : 'road'))
   const touched = useRef(false)
   const [plot, setPlot] = useState<PlotId | null>(null)
+  const [map, setMap] = useState(false)
   const [fresh, setFresh] = useState<PlotId | null>(null)
   const [region, setRegion] = useState<Region>('coast')
   const [road, setRoad] = useState<Road>(() => freshRoad(newSeed, kitOf(save)))
@@ -63,11 +65,12 @@ export function App() {
   useEffect(() => { if (!touched.current && (save.runs || save.claimed.length)) setView('town') }, [save.runs, save.claimed.length])
 
   const pause = (p: boolean) => { setPaused(p); if (game.current) game.current.paused = p }
-  const begin = (r: Road) => {
+  const begin = (r: Road, at = region) => {
     touched.current = true; wake(); setRoad(r); setResult(null); setPlot(null); setView('road'); pause(false)
-    const g = game.current!; g.rest(false); g.load(r, tripOf(latest.current, regionsOf(latest.current).includes(region) ? region : 'coast')); g.start()
+    const g = game.current!; g.rest(false); g.load(r, tripOf(latest.current, regionsOf(latest.current).includes(at) ? at : 'coast')); g.start()
   }
   const another = () => begin(freshRoad(newSeed, kitOf(latest.current), road))
+  const runIn = (r: Region) => { setMap(false); setRegion(r); begin(freshRoad(newSeed, kitOf(latest.current), road), r) }
   const town = () => { touched.current = true; pause(false); setResult(null); setPlot(null); setView('town') }
   const study = (id: PlotId) => {
     wake(); touched.current = true; setFresh(null); setPlot(id)
@@ -137,8 +140,9 @@ export function App() {
 
       {view === 'road' && result && <Results result={result} road={road} save={save} again={() => begin(road)} fresh={another} town={town} />}
 
-      {view === 'town' && !plot && <Town save={save} fresh={fresh} region={region} setRegion={setRegion} run={another} study={study} settings={() => setSettings(true)} ready={!!hud} />}
-      {view === 'town' && plot && <Quiz key={plot} id={plot} save={save} update={update} leave={() => setPlot(null)} run={another} raised={setFresh} />}
+      {view === 'town' && !plot && map && <WorldMap save={save} ready={!!hud} close={() => setMap(false)} run={runIn} study={study} />}
+      {view === 'town' && !plot && !map && <Town save={save} fresh={fresh} region={region} setRegion={setRegion} run={another} study={study} settings={() => setSettings(true)} map={() => { setFresh(null); setMap(true) }} ready={!!hud} />}
+      {view === 'town' && plot && <Quiz key={plot} id={plot} save={save} update={update} leave={() => setPlot(null)} run={another} raised={id => { setMap(false); setFresh(id) }} />}
       {settings && <Settings save={save} place={place} mute={mute} put={put} close={() => setSettings(false)} />}
     </main>
   )
