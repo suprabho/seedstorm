@@ -165,7 +165,7 @@ export function App() {
 
       {view === 'town' && !plot && map && <WorldMap save={save} ready={!!hud} close={() => setMap(false)} run={runIn} practise={practise} study={study} />}
       {view === 'town' && !plot && !map && <Town save={save} fresh={fresh} region={region} setRegion={setRegion} run={another} practise={practise} study={study} settings={() => setSettings(true)} map={() => { setFresh(null); setMap(true) }} ready={!!hud} />}
-      {view === 'town' && plot && <Quiz key={plot} id={plot} save={save} update={update} leave={() => setPlot(null)} run={another} raised={id => { setMap(false); setFresh(id) }} />}
+      {view === 'town' && plot && <Quiz key={plot} id={plot} save={save} update={update} leave={() => setPlot(null)} step={nextStep(save.practised, region)?.name} run={() => { const p = nextStep(latest.current.practised, region); if (p) practise(p.id); else another() }} raised={id => { setMap(false); setFresh(id) }} />}
       {back > 0 && <p role="status" className="pointer-events-none absolute inset-x-0 top-[calc(4.5rem+var(--sat))] z-40 mx-auto w-fit max-w-[94%] rounded-xl px-5 py-2 text-center text-lg font-semibold text-white pill">{paused ? 'Your run is safe. ' : ''}Go back again to leave.</p>}
       {settings && <Settings save={save} place={place} mute={mute} put={put} close={() => setSettings(false)} />}
     </main>

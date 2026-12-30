@@ -21,20 +21,23 @@ export function Steps({ save, region, practise, full, ready = true, at }: { save
           </li>
         )
       })}
-      <li className="relative"><button onClick={full} disabled={!ready} aria-label="Full road" className={`grid size-11 cursor-pointer place-items-center rounded-full bg-[#4b4488] text-2xl text-white ${next ? '' : 'outline-3 outline-offset-2 outline-white'}`}><Mountains weight="fill" /></button></li>
+      {/* The end of the path only opens a full road once the steps are done, so a stray tap can't skip them. */}
+      <li className="relative">{next
+        ? <span role="img" aria-label="The Monolith, after the five steps" className="grid size-11 place-items-center rounded-full bg-[#38326a] text-2xl text-white/60"><Mountains weight="fill" /></span>
+        : <button onClick={full} disabled={!ready} aria-label="Full level" className="grid size-11 cursor-pointer place-items-center rounded-full bg-[#4b4488] text-2xl text-white outline-3 outline-offset-2 outline-white"><Mountains weight="fill" /></button>}</li>
     </ol>
   )
 }
 
-/** The steps, with the next one as the main button and the full road always open below it. */
-export function StepsMenu(p: Parameters<typeof Steps>[0]) {
+/** The steps, with the next one as the main button. `skip` also offers the full road before they are all done. */
+export function StepsMenu(p: Parameters<typeof Steps>[0] & { skip?: boolean }) {
   const next = nextStep(p.save.practised, p.region), ready = p.ready !== false
   return (
     <>
       <Steps {...p} />
       {next
-        ? <><Big onClick={() => p.practise(next.id)} disabled={!ready}><Play weight="fill" /> {ready ? next.name : 'Loading'}</Big><Plain onClick={p.full} disabled={!ready}><Path weight="bold" /> Run the full road</Plain></>
-        : <Big onClick={p.full} disabled={!ready}><Path weight="bold" /> {ready ? 'Run the full road' : 'Loading'}</Big>}
+        ? <><Big onClick={() => p.practise(next.id)} disabled={!ready}><Play weight="fill" /> {ready ? `${PRACTICE[p.region].indexOf(next) + 1}. ${next.name}` : 'Loading'}</Big>{p.skip && <Plain onClick={p.full} disabled={!ready}><Path weight="bold" /> Skip to the full level</Plain>}</>
+        : <Big onClick={p.full} disabled={!ready}><Path weight="bold" /> {ready ? 'Run the full level' : 'Loading'}</Big>}
     </>
   )
 }

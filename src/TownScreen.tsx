@@ -68,7 +68,7 @@ export function Town({ save, fresh, region, setRegion, run, practise, study, set
           </div>
         )}
         {next && regions.length < 2 && <p className="text-center text-lg leading-snug">{save.claimed.includes(next.id) ? `The ${next.name} is waiting for you.` : `You have enough land for the ${next.name}.`}</p>}
-        <StepsMenu save={save} region={regions.includes(region) ? region : 'coast'} practise={practise} full={run} ready={ready} />
+        <StepsMenu save={save} region={regions.includes(region) ? region : 'coast'} practise={practise} full={run} ready={ready} skip />
       </footer>
       {open && <Detail id={open} save={save} close={() => setOpen(null)} study={() => { const id = open; setOpen(null); study(id) }} />}
     </div>
