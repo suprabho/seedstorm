@@ -4,7 +4,7 @@ import type { Region } from './engine'
 import { sea } from './kit/iso-glass.js'
 import { PLOT, Plot } from './Plot'
 import { StepsMenu } from './Steps'
-import { TOWN_HEIGHT, Trail, placeOf } from './Trail'
+import { TOWN_HEIGHT, Trail, aimOf, placeOf } from './Trail'
 import { FACTS_NEEDED, NEED, freeLand, isBuilt, type PlotId, type Save } from './save'
 import { BUILDINGS, WONDERS, type BuildingId, type WonderId } from './town'
 import { Big, Dots, Plain, Round, Sheet, fmt } from './ui'
@@ -30,7 +30,7 @@ export function Town({ save, fresh, region, setRegion, run, practise, study, set
     if (!fresh && i > 0) box.scrollTop = placeOf[i].top + PLOT.y - (box.clientHeight - 250) * 0.6
   }, [])
   useEffect(() => { if (fresh) list.current?.querySelector(`#plot-${fresh}`)?.scrollIntoView({ block: 'center' }) }, [fresh])
-  const free = freeLand(save), next = PLOTS.find(p => !isBuilt(save, p.id) && (save.claimed.includes(p.id) || p.land <= free)), regions = regionsOf(save)
+  const free = freeLand(save), aim = aimOf(save), regions = regionsOf(save)
   return (
     <div className="absolute inset-0 z-10 overflow-hidden">
       <canvas ref={back} aria-hidden className="absolute inset-0 size-full" />
@@ -38,7 +38,7 @@ export function Town({ save, fresh, region, setRegion, run, practise, study, set
         <div className="relative mx-auto w-[360px]" style={{ height: TOWN_HEIGHT }}>
           {PLOTS.map((p, i) => <Trail key={p.id} i={i} save={save} region={region} ready={ready} practise={practise} go={(id, next) => { if (next && save.claimed.includes(id)) study(id); else setOpen(id) }} />)}
           {PLOTS.map((p, i) => {
-            const built = isBuilt(save, p.id), begun = save.claimed.includes(p.id), dim = isDim(save, p.id), can = begun || free >= p.land
+            const built = isBuilt(save, p.id), begun = save.claimed.includes(p.id), dim = isDim(save, p.id), can = begun || (aim?.id === p.id && aim.ready)
             return (
               <button key={p.id} id={`plot-${p.id}`} onClick={() => setOpen(p.id)} className="plot pointer-events-none absolute flex cursor-pointer flex-col items-center"
                 style={{ left: placeOf[i].x - PLOT.x, top: placeOf[i].top, width: PLOT.w, height: 244 }}>
@@ -67,7 +67,7 @@ export function Town({ save, fresh, region, setRegion, run, practise, study, set
             {regions.map(r => <button key={r} role="radio" aria-checked={region === r} onClick={() => setRegion(r)} className={`h-11 flex-1 cursor-pointer rounded-xl text-lg font-semibold ${region === r ? 'bg-white text-ink' : 'bg-white/14'}`}>{REGION_NAMES[r]}</button>)}
           </div>
         )}
-        {next && regions.length < 2 && <p className="text-center text-lg leading-snug">{save.claimed.includes(next.id) ? `The ${next.name} is waiting for you.` : `You have enough land for the ${next.name}.`}</p>}
+        {aim?.ready && regions.length < 2 && <p className="text-center text-lg leading-snug">{aim.begun ? `The ${aim.name} is waiting for you.` : `You have enough land for the ${aim.name}.`}</p>}
         <StepsMenu save={save} region={regions.includes(region) ? region : 'coast'} practise={practise} full={run} ready={ready} skip />
       </footer>
       {open && <Detail id={open} save={save} close={() => setOpen(null)} study={() => { const id = open; setOpen(null); study(id) }} />}
