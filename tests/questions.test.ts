@@ -15,6 +15,16 @@ describe.each(Object.entries(QUESTIONS))('%s questions', (_id, makes) => {
     }
   })
 })
+it('matrix and vector questions carry their numbers as grids, and the grids give the answer', () => {
+  let matrices = 0, vectors = 0
+  for (const make of QUESTIONS.weatherTower) for (let s = 1; s <= 200; s++) {
+    const q = make(rng(s), 1 + (s % 3)); if (!q.figure || q.kind !== 'number') continue
+    const { grids: [m, v], sought } = q.figure
+    if (sought === undefined) { vectors++; expect(Math.hypot(...m.map(r => r[0]))).toBeCloseTo(q.answer) }
+    else { matrices++; expect(m[sought].reduce((t, k, i) => t + k * v[i][0], 0)).toBe(q.answer) }
+  }
+  expect(matrices).toBe(200); expect(vectors).toBe(200)
+})
 it('every Wonder has plenty of complete questions, none of them twice', () => {
   for (const fs of Object.values(FACTS)) {
     expect(fs.length).toBeGreaterThanOrEqual(20); expect(new Set(fs.map(f => f.ask)).size).toBe(fs.length)

@@ -1,6 +1,7 @@
 import { ArrowRight, Backspace, Check, House, X } from '@phosphor-icons/react'
 import { useEffect, useMemo, useState } from 'react'
 import { CURVES, FIELD_LENGTH, rng, wave, type Curve, type Slider } from './math'
+import { Grids } from './Grids'
 import { notLately, remember } from './deck'
 import { Plot } from './Plot'
 import { answerText, ask, isRight, type Answer, type Question } from './questions'
@@ -71,6 +72,7 @@ export function Quiz({ id, save, update, leave, move, run, raised }: Props) {
       {q.kind !== 'graph' && !given && <div className="mx-auto h-[150px] shrink-0 [@media(max-height:710px)]:hidden origin-top [&>*]:origin-top [&>*]:scale-[.66]"><Plot id={id} part={partOf(save, id)} level={Math.max(1, level)} /></div>}
       {given && !practice && <div className="mx-auto -mt-4 h-[226px] shrink-0"><Plot id={id} part={partOf(save, id)} level={Math.max(1, level)} className={given.ok ? 'grow' : ''} /></div>}
       <p className="mt-2 text-[1.6rem] leading-tight font-semibold text-balance">{q.ask}</p>
+      {q.figure && <Grids figure={q.figure} answer={given && q.kind === 'number' ? q.answer : undefined} />}
       <div className="flex-1" />
       {!given && <Ask key={item.key} q={q} submit={submit} />}
       {given && (
