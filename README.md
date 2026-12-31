@@ -11,3 +11,5 @@ A one-player math game, built with Vite, React, PixiJS, Tailwind CSS and Phospho
 The town is saved in the browser on each device. Settings, Backup moves it to another one.
 
 The way to every building has five short practice steps and then a full level. The steps are listed in `src/practice.ts`; edit a building's list to change its set. `src/path.ts` decides what comes next, and every screen asks it.
+
+Every finished building can be raised twice, to level 3. `src/save.ts` holds what a level costs and gives. A new building needs an entry in `src/town.ts`, a shape in `src/kit/iso-kit.js`, a spot in `src/map.ts`, questions and five practices.

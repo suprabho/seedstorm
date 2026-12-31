@@ -20,5 +20,7 @@ export function cone(h?: number, c?: string): Thing
 export function tree(r?: number, c?: string): Thing
 export function bird(c?: string): Thing
 export function toSVG(p: Poly[], U?: number, ox?: number, oy?: number): string
+/** The same building on a plinth with lamps at level 2, and with gold and gems at level 3. */
+export function atLevel(t: Thing, level?: number): Thing
 export const BUILDINGS: Record<string, () => Thing>
 export const WONDERS: Record<string, () => Thing>

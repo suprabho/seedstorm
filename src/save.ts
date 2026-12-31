@@ -16,16 +16,35 @@ export type Save = {
   skills: Partial<Record<BuildingId, Skill>>
   seen: Partial<Record<PlotId, string[]>> // questions asked lately, oldest first, so that they don't come back soon
   practised: string[] // practice steps done, by id
+  paid: Partial<Record<PlotId, number>> // the highest level land has been spent on, 2 or 3
+  grown: Partial<Record<PlotId, number>> // questions answered towards levels above the first, 3 for each
   felled: PlotId[] // buildings whose full level has been won on the way to them
   mute: boolean
 }
-export const NEED = 3, FACTS_NEEDED = 6
-export const empty = (since = 0): Save => ({ v: 1, since, land: 0, runs: 0, wins: 0, claimed: [], right: {}, facts: {}, raised: {}, skills: {}, seen: {}, practised: [], felled: [], mute: false })
+export const NEED = 3, FACTS_NEEDED = 6, TOP = 3
+export const empty = (since = 0): Save => ({ v: 1, since, land: 0, runs: 0, wins: 0, claimed: [], right: {}, facts: {}, raised: {}, skills: {}, seen: {}, practised: [], paid: {}, grown: {}, felled: [], mute: false })
 /** Whether anything has been done in this town yet. */
 export const played = (s: Save) => s.runs > 0 || s.claimed.length > 0 || s.practised.length > 0 || s.land > 0
 const LAND = Object.fromEntries([...BUILDINGS, ...WONDERS].map(p => [p.id, p.land])) as Record<PlotId, number>
-export const freeLand = (s: Save) => Math.max(0, s.land - s.claimed.reduce((n, id) => n + LAND[id], 0))
+/** Raising a building to level 2 takes half the land it stands on, and level 3 takes as much again as the building did. */
+export const levelCost = (id: PlotId, level: number) => (LAND[id] * (level - 1)) / 2
+const spentOn = (s: Save, id: PlotId) => { let n = LAND[id]; for (let l = 2; l <= (s.paid[id] ?? 1); l++) n += levelCost(id, l); return n }
+export const freeLand = (s: Save) => Math.max(0, s.land - s.claimed.reduce((n, id) => n + spentOn(s, id), 0))
 export const isBuilt = (s: Save, id: PlotId) => s.raised[id] !== undefined
+/** 0 until it stands, then 1 to 3. */
+export const levelOf = (s: Save, id: PlotId) => (isBuilt(s, id) ? 1 + Math.floor((s.grown[id] ?? 0) / NEED) : 0)
+/** Whether land has been spent on a level that still needs its questions. */
+export const isRising = (s: Save, id: PlotId) => isBuilt(s, id) && (s.paid[id] ?? 1) > levelOf(s, id)
+/** Every level above the first adds this many percent to the land each run clears. */
+export const PER_LEVEL = 10
+export const landBonus = (s: Save) => s.claimed.reduce((n, id) => n + Math.max(0, levelOf(s, id) - 1), 0) * PER_LEVEL
+/** What a run that cleared `n` tiles brings in. */
+export const landFrom = (s: Save, n: number) => Math.round((n * (100 + landBonus(s))) / 100)
+/** Spends land on the next level. Changes nothing if it can't be afforded, or if one is already on the way. */
+export const payLevel = (s: Save, id: PlotId): Save => {
+  const next = levelOf(s, id) + 1
+  return next < 2 || next > TOP || isRising(s, id) || freeLand(s) < levelCost(id, next) ? s : { ...s, paid: { ...s.paid, [id]: next } }
+}
 
 /** Joins two copies of a town so that nothing earned in either is lost. */
 export const merge = (a: Save, b: Save): Save => {
@@ -39,6 +58,7 @@ export const merge = (a: Save, b: Save): Save => {
     v: 1, since: a.since, land: Math.max(a.land, b.land), runs: Math.max(a.runs, b.runs), wins: Math.max(a.wins, b.wins), mute: a.mute,
     claimed: [...new Set([...a.claimed, ...b.claimed])], right: both(a.right, b.right, Math.max), raised: both(a.raised, b.raised, Math.min),
     facts: both(a.facts, b.facts, (p, q) => [...new Set([...p, ...q])].sort((x, y) => x - y)), skills: both(a.skills, b.skills, (p, q) => (p.last >= q.last ? p : q)), seen: both(a.seen, b.seen, mergeSeen),
+    paid: both(a.paid, b.paid, Math.max), grown: both(a.grown, b.grown, Math.max),
     practised: [...new Set([...a.practised, ...b.practised])], felled: [...new Set([...a.felled, ...b.felled])],
   }
 }
@@ -57,6 +77,10 @@ export const clean = (x: unknown): Save | null => {
   for (const { id } of WONDERS) { const f = o.facts?.[id]; if (Array.isArray(f)) out.facts[id] = [...new Set(f.filter(i => Number.isInteger(i) && i >= 0 && i < FACTS[id].length))] }
   for (const id of Object.keys(LAND) as PlotId[]) { const k = o.seen?.[id]; if (Array.isArray(k)) out.seen[id] = k.filter(q => typeof q === 'string' && /^\d{1,3}(:[a-z\d]{1,8})?$/.test(q)).slice(-MEMORY) }
   for (const id of Object.keys(LAND) as PlotId[]) if (o.raised?.[id] !== undefined && out.claimed.includes(id)) out.raised[id] = n(o.raised[id])
+  for (const id of Object.keys(out.raised) as PlotId[]) {
+    const paid = n(o.paid?.[id], TOP), grown = n(o.grown?.[id], NEED * (paid - 1))
+    if (paid > 1) { out.paid[id] = paid; if (grown) out.grown[id] = grown }
+  }
   return out
 }
 export const toBackup = (s: Save) => btoa(JSON.stringify(s))

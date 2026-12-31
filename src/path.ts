@@ -1,12 +1,12 @@
 import { PRACTICE, nextStep, type Practice } from './practice'
 import { FACTS_NEEDED, NEED, freeLand, isBuilt, type PlotId, type Save } from './save'
-import { BUILDINGS, WONDERS } from './town'
+import { BUILDINGS, PLOTS } from './town'
 
 /**
  * The path through the town: five practice steps, a full level, then a building, and on to the next. Every screen asks `nextMove`
  * what comes next, so the stones, the panel below the town, the map and the screens after a run can't disagree.
  */
-export const PLOTS = [...BUILDINGS, ...WONDERS]
+export { PLOTS }
 export const needOf = (id: PlotId) => (BUILDINGS.some(b => b.id === id) ? NEED : FACTS_NEEDED)
 /** The building the path has reached: the first one not built. Others can be built early, but the path doesn't skip ahead to them. */
 export const aimOf = (s: Save) => {

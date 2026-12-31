@@ -3,12 +3,13 @@ import { isBuilt, type PlotId, type Save } from './save'
 import { BUILDINGS, WONDERS } from './town'
 
 /** The whole world on one phone screen, in map units. Everything here is drawn back to front by y. */
-export const MAP = { w: 390, h: 556 }
+export const MAP = { w: 390, h: 640 }
 export type Spot = { x: number; y: number }
 /** Two Wonders stand on the way to the regions they open, so the map itself shows what is in the way. */
 export const SPOTS: Record<PlotId, Spot> = {
   granary: { x: 195, y: 256 }, aqueduct: { x: 134, y: 334 }, orchard: { x: 256, y: 334 }, lighthouse: { x: 195, y: 416 }, observatory: { x: 126, y: 494 }, weatherTower: { x: 265, y: 494 },
   stepwell: { x: 62, y: 252 }, planetarium: { x: 328, y: 252 }, library: { x: 62, y: 414 }, garden: { x: 323, y: 414 },
+  workshop: { x: 56, y: 572 }, clockTower: { x: 149, y: 590 }, pyramid: { x: 242, y: 572 }, signalHouse: { x: 333, y: 590 },
 }
 export const REGION_SPOTS: Record<Region, Spot> = { coast: { x: 195, y: 92 }, stepwell: { x: 64, y: 108 }, night: { x: 326, y: 108 } }
 export const REGIONS = Object.keys(REGION_SPOTS) as Region[]

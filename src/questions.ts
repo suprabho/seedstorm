@@ -325,6 +325,138 @@ export const QUESTIONS: Record<BuildingId, Make[]> = {
       return number(some ? `${n} kites race. In how many ways can first, second and third be filled?` : `In how many orders can you fly ${n} flags on one pole?`, y, `${some ? 'Fill first place, then second, then third' : 'Pick the top flag, then the next, and so on'}: ${Array.from({ length: k }, (_, i) => n - i).join(' × ')} = ${f(y)}.`, x => { let c = 0; const go = (left: number, used: number) => { if (!left) { c++; return } for (let i = 0; i < n; i++) if (!(used & (1 << i))) go(left - 1, used | (1 << i)) }; go(k, 0); return c === x })
     },
   ],
+  workshop: [
+    (r, l) => {
+      const a = int(r, 3, 6 + 2 * l), b = int(r, 3, 6 + 2 * l), c = int(r, 2, 3 + l)
+      if (l === 1) return number(`A box is ${a} by ${b} by ${c}. What is its volume?`, a * b * c, `One layer holds ${a} × ${b} = ${a * b}. There are ${c} layers: ${f(a * b * c)}.`, x => x / c / b === a)
+      return number(`A box is ${a} by ${b} by ${c}. What is the area of its whole surface?`, 2 * (a * b + b * c + a * c), `Opposite faces match, so double three of them: 2 × (${a * b} + ${b * c} + ${a * c}) = ${f(2 * (a * b + b * c + a * c))}.`, x => { let n = 0; for (let i = 0; i < a; i++) for (let j = 0; j < b; j++) for (let k = 0; k < c; k++) n += +(i === 0) + +(i === a - 1) + +(j === 0) + +(j === b - 1) + +(k === 0) + +(k === c - 1); return n === x })
+    },
+    (r, l) => {
+      const n = pick(r, l === 1 ? [3, 4, 5, 6] : l === 2 ? [5, 6, 8, 9] : [8, 10, 12, 15]), sum = (n - 2) * 180
+      if (l === 1) return number(`What do the angles inside a shape with ${n} sides add up to, in degrees?`, sum, `Cut it into triangles from one corner. You get ${n - 2}, and each has 180°: ${n - 2} × 180 = ${sum}°.`, x => near(x / n + 360 / n, 180), '°')
+      return number(`A regular shape has ${n} equal sides. How big is each inside angle, in degrees?`, sum / n, `Walking round it turns you 360° in ${n} equal turns of ${f(360 / n)}°. Each inside angle is 180 − ${f(360 / n)} = ${f(sum / n)}°.`, x => near(n * (180 - x), 360), '°')
+    },
+    (r, l) => {
+      const b = 2 * int(r, 2, 4 + 2 * l), h = int(r, 3, 6 + 2 * l), t = int(r, 1, 3 * l) * 2
+      if (l === 1) return number(`A triangle has a base of ${b} and a height of ${h}. What is its area?`, (b * h) / 2, `It is half of a ${b} by ${h} rectangle: ${b * h} ÷ 2 = ${(b * h) / 2}.`, x => x + x === b * h)
+      return number(`A table top has parallel sides of ${b} and ${b + t}, set ${h} apart. What is its area?`, ((2 * b + t) * h) / 2, `Average the parallel sides: (${b} + ${b + t}) ÷ 2 = ${b + t / 2}. Times ${h} is ${((2 * b + t) * h) / 2}.`, x => x === b * h + (t * h) / 2)
+    },
+    (r, l) => {
+      const k = int(r, 2, 2 + l), v = int(r, 2, 9), solid = l > 1 && r() < 0.6
+      return solid
+        ? number(`Every side of a model that holds ${v} litres is made ${k} times as long. How many litres does it hold now?`, v * k ** 3, `It grows in three directions, so volume goes up by ${k}³ = ${k ** 3}. ${v} × ${k ** 3} = ${f(v * k ** 3)}.`, x => x / v === k * k * k)
+        : number(`Every side of a tile with area ${v} is made ${k} times as long. What is its area now?`, v * k ** 2, `It grows in two directions, so area goes up by ${k}² = ${k ** 2}. ${v} × ${k ** 2} = ${v * k ** 2}.`, x => x / v === k * k)
+    },
+    (r, l) => {
+      const S: [string, number, number, number][] = [['cube', 8, 12, 6], ['tetrahedron', 4, 6, 4], ['octahedron', 6, 12, 8], ['dodecahedron', 20, 30, 12], ['icosahedron', 12, 30, 20]]
+      const [name, v, e, fs] = pick(r, l === 1 ? S.slice(0, 3) : S)
+      if (l === 1) return number(`How many edges does ${name === 'octahedron' ? 'an' : 'a'} ${name} have?`, e, `It has ${fs} faces with ${(2 * e) / fs} sides each. That counts every edge twice: ${2 * e} ÷ 2 = ${e}.`, x => v - x + fs === 2)
+      return number(`A solid with flat faces and no holes has ${v} corners and ${e} edges. How many faces?`, fs, `Euler found that corners − edges + faces is always 2. So faces = 2 − ${v} + ${e} = ${fs}. This is the ${name}.`, x => v - e + x === 2)
+    },
+    (r, l) => {
+      const k = int(r, 2, 4 + 2 * l), cube = k ** 3
+      return l === 1 || r() < 0.5
+        ? number(`A cube has a volume of ${f(cube)}. How long is each side?`, k, `You need the number that makes ${f(cube)} when used three times: ${k} × ${k} × ${k} = ${f(cube)}.`, x => x * x * x === cube)
+        : number(`A cube has a volume of ${f(cube)}. What is the area of its whole surface?`, 6 * k * k, `Each side is ${k}, because ${k}³ = ${f(cube)}. Six faces of ${k * k} make ${6 * k * k}.`, x => near(Math.sqrt(x / 6) ** 3, cube))
+    },
+    (r, l) => {
+      const q = int(r, 2, 4 + 2 * l), h = int(r, 2, 6)
+      const [ask, k, why] = l === 1 ? [`A circle has a radius of ${q}. What is its area?`, q * q, `Area is π × radius²: ${q}² = ${q * q}.`] as const : [`A can has a radius of ${q} and a height of ${h}. What is its volume?`, q * q * h, `The base is π × ${q}² = ${q * q}π. Times the height, ${h}: ${q * q * h}π.`] as const
+      return choice(r, ask, `${k}π`, [`${2 * q * (l === 1 ? 1 : h)}π`, `${k * 2}π`, `${k + q}π`, `${k * 4}π`, `${k + 1}π`], why, o => { let a = 0; for (let i = 0; i < 2000; i++) a += (2 * Math.sqrt(q * q - (((i + 0.5) / 2000) * 2 * q - q) ** 2) * 2 * q) / 2000; return Math.abs((a * (l === 1 ? 1 : h)) / Math.PI - parseInt(o)) < 0.01 * k })
+    },
+  ],
+  clockTower: [
+    (r, l) => {
+      const d = int(r, 3, 6 + 2 * l), n = int(r, 20, 60 * l), m = n % d
+      return number(`What is ${n} mod ${d}? That is the remainder when you divide.`, m, `${d} goes into ${n} ${Math.floor(n / d)} times, which makes ${n - m}. ${n} − ${n - m} leaves ${m}.`, x => x >= 0 && x < d && (n - x) % d === 0 && x === m)
+    },
+    (r, l) => {
+      const h = int(r, 1, 12), t = l === 1 ? int(r, 5, 20) : int(r, 25, 60 * l), y = ((h + t - 1) % 12) + 1
+      return number(`A 12-hour clock shows ${h} o'clock. What hour does it show ${t} hours later?`, y, `Every 12 hours changes nothing. ${t} mod 12 is ${t % 12}, and ${h} + ${t % 12} = ${h + (t % 12)}${h + (t % 12) > 12 ? `, which is 12 too many, so ${y}` : ''}.`, x => { let c = h; for (let i = 0; i < t; i++) c = c === 12 ? 1 : c + 1; return c === x })
+    },
+    (r, l) => {
+      const D = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], a = int(r, 0, 6), t = l === 1 ? int(r, 8, 20) : int(r, 30, 150 * l), y = (a + t) % 7
+      return choice(r, `Today is ${D[a]}. What day is it in ${t} days?`, D[y], mix(r, D), `Weeks change nothing, and ${t} is ${Math.floor(t / 7)} weeks and ${t % 7} ${t % 7 === 1 ? 'day' : 'days'}. ${t % 7 ? `Count ${t % 7} on from ${D[a]}: ${D[y]}.` : `So it is ${D[y]} again.`}`, o => { let c = a; for (let i = 0; i < t; i++) c = c === 6 ? 0 : c + 1; return D[c] === o })
+    },
+    (r, l) => {
+      const b = pick(r, l === 1 ? [2, 3] : [2, 3, 7, 8]), k = int(r, 5, 12 * l), cyc: number[] = []
+      for (let x = b; !cyc.includes(x % 10); x = (x % 10) * b) cyc.push(x % 10)
+      const y = cyc[(k - 1) % cyc.length]
+      return number(`What is the last digit of ${b}${sup(k)}?`, y, `The last digits of the powers of ${b} repeat: ${cyc.join(', ')}. ${k} is ${k % 4 ? `${k % 4} past a multiple of 4` : 'a multiple of 4'}, so the last digit is ${y}.`, x => BigInt(x) === BigInt(b) ** BigInt(k) % 10n)
+    },
+    (r, l) => {
+      const [a, b] = pick(r, l === 1 ? [[4, 6], [3, 5], [6, 8], [4, 10]] : l === 2 ? [[6, 9], [8, 12], [10, 15], [9, 12]] : [[12, 18], [14, 21], [15, 20], [16, 24]]), g = gcd(a, b), y = (a * b) / g
+      return number(`One bell rings every ${a} minutes and another every ${b}. They just rang together. In how many minutes do they next ring together?`, y, `You need the smallest number both divide. ${a} × ${b} = ${a * b}${g > 1 ? `, but they share a factor of ${g}, so divide: ${y}` : ', and they share no factor, so that is the smallest'}.`, x => { let t = 1; while (t % a || t % b) t++; return t === x })
+    },
+    (r, l) => {
+      const g = int(r, 2, 5 + 3 * l), [p, q] = pick(r, [[2, 3], [3, 4], [2, 5], [3, 5], [4, 5], [5, 7]]), a = g * p, b = g * q
+      return number(`What is the biggest number that divides both ${a} and ${b}?`, g, `Take the smaller from the larger as often as you can: ${b} mod ${a} = ${b % a}, and carry on until nothing is left. You end at ${g}. ${a} = ${g} × ${p} and ${b} = ${g} × ${q}.`, x => { let best = 1; for (let i = 1; i <= a; i++) if (a % i === 0 && b % i === 0) best = i; return best === x })
+    },
+    (r, l) => {
+      const [p, q] = pick(r, l === 1 ? [[2, 3], [2, 5], [3, 4]] : l === 2 ? [[3, 5], [4, 5], [3, 7]] : [[5, 7], [4, 9], [5, 8]]), y = int(r, 1, p * q - 1), a = y % p, b = y % q
+      return number(`A number below ${p * q} leaves ${a} when divided by ${p}, and ${b} when divided by ${q}. What is it?`, y, `List the numbers that leave ${b} when divided by ${q}: ${Array.from({ length: p }, (_, i) => b + i * q).join(', ')}. Only ${y} leaves ${a} when divided by ${p}.`, x => x < p * q && x % p === a && x % q === b)
+    },
+  ],
+  pyramid: [
+    (r, l) => {
+      const k = l === 1 ? int(r, 5, 12) : pick(r, l === 2 ? [15, 20, 24, 30] : [40, 50, 60, 99, 100]), y = (k * (k + 1)) / 2
+      return number(`1 + 2 + 3 + … + ${k} = ?`, y, `Pair the ends: 1 + ${k}, 2 + ${k - 1}, and so on. Each pair makes ${k + 1}, and there are ${f(k / 2)} pairs: ${f(y)}.`, x => { let s = 0; for (let i = 1; i <= k; i++) s += i; return s === x })
+    },
+    (r, l) => {
+      const a = int(r, 2, 9), d = int(r, 2, 4 + 2 * l), n = l === 1 ? int(r, 6, 10) : int(r, 12, 20 * l)
+      return number(`A pattern goes ${a}, ${a + d}, ${a + 2 * d}, … What is number ${n} in the list?`, a + (n - 1) * d, `It goes up by ${d} each time. From the first to number ${n} is ${n - 1} steps: ${a} + ${n - 1} × ${d} = ${a + (n - 1) * d}.`, x => { let c = a; for (let i = 1; i < n; i++) c += d; return c === x })
+    },
+    (r, l) => {
+      const k = int(r, 4, 6 + 5 * l), y = k * k
+      return number(`What do the first ${k} odd numbers add up to? 1 + 3 + 5 + … + ${2 * k - 1}`, y, `Each odd number wraps a corner round a square and makes it one bigger. ${k} of them make a ${k} by ${k} square: ${y}.`, x => { let s = 0; for (let i = 0; i < k; i++) s += 2 * i + 1; return s === x })
+    },
+    (r, l) => {
+      const k = int(r, 3, 3 + 2 * l), y = (k * (k + 1) * (2 * k + 1)) / 6
+      return number(`A pyramid has square layers: 1 block on top, then 4, then 9, and so on. How many blocks are in ${k} layers?`, y, `Add the squares: ${Array.from({ length: k }, (_, i) => (i + 1) ** 2).join(' + ')} = ${y}.`, x => { let s = 0; for (let i = 1; i <= k; i++) for (let j = 0; j < i; j++) s += i; return s === x })
+    },
+    (r, l) => {
+      const a = int(r, 1, 3 * l), b = int(r, a, 5 * l), s = [a, b]; for (let i = 0; i < 4; i++) s.push(s[i] + s[i + 1])
+      return number(`What comes next? ${s.slice(0, 5).join(', ')}, …`, s[5], `Each number is the two before it added together: ${s[3]} + ${s[4]} = ${s[5]}.`, x => x - s[4] === s[3])
+    },
+    (r, l) => {
+      const q = l === 1 ? 2 : pick(r, [2, 3]), k = int(r, 4, q === 3 ? 5 : 5 + l), y = (q ** (k + 1) - 1) / (q - 1)
+      return number(`${[0, 1, 2].map(i => q ** i).join(' + ')} + … + ${f(q ** k)} = ? Each number is ${q} times the last.`, y, q === 2 ? `Every sum is one short of the next number: ${f(2 ** (k + 1))} − 1 = ${f(y)}.` : `Three times the sum is the same list without the 1 and with ${f(3 ** (k + 1))} on the end. So twice the sum is ${f(3 ** (k + 1))} − 1, and half of that is ${f(y)}.`, x => { let s = 0; for (let i = 0; i <= k; i++) s += q ** i; return s === x })
+    },
+    (r, l) => {
+      const c = int(r, 0, 4), d = int(r, 1, 1 + l), s = [1, 2, 3, 4, 5].map(i => d * i * i + c), gaps = s.slice(1).map((v, i) => v - s[i])
+      return number(`What comes next? ${s.slice(0, 4).join(', ')}, …`, s[4], `Look at the gaps: ${gaps.slice(0, 3).join(', ')}. They go up by ${2 * d} each time, so the next gap is ${gaps[3]}: ${s[3]} + ${gaps[3]} = ${s[4]}.`, x => x - 2 * s[3] + s[2] === s[3] - 2 * s[2] + s[1])
+    },
+  ],
+  signalHouse: [
+    (r, l) => {
+      const n = int(r, 2 ** (l + 1), 2 ** (l + 3) - 1), b = n.toString(2), on = [...b].map((c, i) => (c === '1' ? 2 ** (b.length - 1 - i) : 0)).filter(Boolean)
+      return number(`What is the binary number ${b} in ordinary digits?`, n, `The places are worth ${b.replace(/./g, '1').split('').map((_, i) => 2 ** (b.length - 1 - i)).join(', ')}. Add the ones that are on: ${on.join(' + ')}${on.length > 1 ? ` = ${n}` : ''}.`, x => parseInt(b, 2) === x)
+    },
+    (r, l) => {
+      const n = int(r, 2 ** (l + 1), 2 ** (l + 2) - 1), on: number[] = []; for (let p = 32, m = n; p; p >>= 1) if (m >= p) { on.push(p); m -= p }
+      return number(`Write ${n} in binary.`, +n.toString(2), `Take out the biggest powers of 2: ${n} = ${on.join(' + ')}. Put a 1 in each of those places and 0 in the rest: ${n.toString(2)}.`, x => [...String(x)].every(c => c === '0' || c === '1') && [...String(x)].reduce((v, c) => 2 * v + +c, 0) === n)
+    },
+    (r, l) => {
+      const k = int(r, 3, 5 + 2 * l)
+      return number(`A signal has ${k} lamps, each on or off. How many different signals can it send?`, 2 ** k, `Each lamp doubles the count, so it is 2${sup(k)} = ${f(2 ** k)}.`, x => { let n = 1; for (let i = 0; i < k; i++) n += n; return n === x })
+    },
+    (r, l) => {
+      const n = l === 1 ? int(r, 5, 30) : int(r, 40, 300 * l), k = Math.ceil(Math.log2(n))
+      return number(`You want a different on-off code for each of ${n} ships. What is the fewest lamps that is enough?`, k, `${k - 1} ${k === 2 ? 'lamp makes' : 'lamps make'} only ${f(2 ** (k - 1))} codes. ${k} make ${f(2 ** k)}, which is enough for ${n}.`, x => 2 ** x >= n && 2 ** (x - 1) < n)
+    },
+    (r, l) => {
+      const L = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', word = pick(r, ['SEA', 'SUN', 'MAP', 'OAR', 'ICE', 'SKY', 'BAY', 'FOG']), k = int(r, 1, 3 * l), move = (w: string, by: number) => w.replace(/./g, c => L[(L.indexOf(c) + by + 26) % 26]), code = move(word, k)
+      return choice(r, `Each letter was moved ${k} ${k === 1 ? 'place' : 'places'} forward in the alphabet to make ${code}. What was the word?`, word, mix(r, ['SEA', 'SUN', 'MAP', 'OAR', 'ICE', 'SKY', 'BAY', 'FOG']), `Move each letter ${k} back: ${[...code].map((c, i) => `${c} is ${word[i]}`).join(', ')}. After Z the alphabet starts again at A.`, o => move(o, k) === code)
+    },
+    (r, l) => {
+      const a = int(r, 2 ** l, 2 ** (l + 2) - 1), b = int(r, 2 ** l, 2 ** (l + 2) - 1)
+      return number(`Add these binary numbers, and answer in binary: ${a.toString(2)} + ${b.toString(2)}`, +(a + b).toString(2), `Add from the right. In binary 1 + 1 is 10, so write 0 and carry 1. You get ${(a + b).toString(2)}. In ordinary digits, that is ${a} + ${b} = ${a + b}.`, x => /^[01]+$/.test(String(x)) && parseInt(String(x), 2) - a === b)
+    },
+    (r, l) => {
+      const len = l === 1 ? 4 : l === 2 ? 6 : 8, bits = Array.from({ length: len }, () => int(r, 0, 1)), ones = bits.filter(Boolean).length
+      return number(`A code adds one last digit, 0 or 1, so the number of 1s is always even. What is the last digit for ${bits.join('')}?`, ones % 2, `There ${ones === 1 ? 'is 1 one' : `are ${ones} ones`}, which is ${ones % 2 ? 'odd, so add a 1' : 'even already, so add a 0'}. If one digit gets flipped on the way, the count turns odd and you know.`, x => (x === 0 || x === 1) && bits.reduce((p, b) => p ^ b, x) === 0)
+    },
+  ],
 }
 
 /** A short name for a question, made of its template and what it asked, to tell later whether it has been asked before. */

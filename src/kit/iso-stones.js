@@ -1,9 +1,9 @@
 /* Polyhedron swarm and six stone types. Paint with glassSprite() from iso-glass.js, like everything in iso-kit.js. */
 import {hull,ring,prism,solid,mentor,rng,PAL} from './iso-kit.js';
 import {RAMP} from './iso-glass-ramp.js';
-export const STONE={basalt:'#4A5278',basaltB:'#6D78A8',basaltC:'#383F63',sand1:'#F0B27A',sand2:'#D97F56',sand3:'#F7D49C',sand4:'#B9604F',marble:'#FBEDEF',shell:'#8D7C86',crystal:'#A263F2',pyrite:'#D8B03A',obsidian:'#241C38'};
+export const STONE={basalt:'#4A5278',basaltB:'#6D78A8',basaltC:'#383F63',sand1:'#F0B27A',sand2:'#D97F56',sand3:'#F7D49C',sand4:'#B9604F',marble:'#FBEDEF',shell:'#8D7C86',crystal:'#A263F2',pyrite:'#D8B03A',obsidian:'#241C38',halite:'#F6B8CC',amber:'#F08A1E'};
 Object.assign(RAMP,{[STONE.basalt]:['#A3AEDC','#252A4C'],[STONE.basaltB]:['#CBD4F7','#3D4676'],[STONE.basaltC]:['#8590C2','#191D38'],[STONE.sand1]:['#FFD9A8','#DB7F55'],[STONE.sand2]:['#F7AE84','#A94A48'],[STONE.sand3]:['#FFF0CC','#E9A673'],[STONE.sand4]:['#E39478','#7E3547'],
-  [STONE.marble]:['#FFFFFF','#DDB9D2'],[STONE.shell]:['#C9B8BC','#57485E'],[STONE.crystal]:['#F0D6FF','#5A22C9'],[STONE.pyrite]:['#FFF7B0','#8A6412'],[STONE.obsidian]:['#7F6BC4','#0B0716']});
+  [STONE.marble]:['#FFFFFF','#DDB9D2'],[STONE.shell]:['#C9B8BC','#57485E'],[STONE.crystal]:['#F0D6FF','#5A22C9'],[STONE.pyrite]:['#FFF7B0','#8A6412'],[STONE.obsidian]:['#7F6BC4','#0B0716'],[STONE.halite]:['#FFF4F8','#C9688F'],[STONE.amber]:['#FFE08A','#9C2F0B']});
 /* ---- the swarm: polyhedra that gain faces as the count grows tenfold ---- */
 export const SWARM={tetra:{faces:4,from:1,c:PAL.seed},cube:{faces:6,from:100,c:'#FF8F3F'},octa:{faces:8,from:1e3,c:PAL.blossom},deca:{faces:10,from:1e4,c:PAL.cobalt},dodeca:{faces:12,from:1e5,c:PAL.water},icosa:{faces:20,from:1e6,c:PAL.leafB}};
 RAMP[SWARM.cube.c]=['#FFD3A0','#F2573F'];
@@ -43,5 +43,11 @@ export const pyrite=(k=1)=>{const C=(x,y,z,s,a)=>hull([...ring(4,s*.707,z,a+Math
 export const obsidian=(k=1)=>{const S=[],A=[[-.5,-.45,.62,2.1,-.1,-.15],[.35,-.6,.5,1.45,.35,-.25],[-.65,.4,.5,1.3,-.3,.3],[.3,.25,.6,1.75,.15,.1],[.95,.1,.34,.75,.35,0],[.05,.95,.36,.85,0,.35]];
   A.forEach(([x,y,q,h,tx,ty],i)=>{const n=5,a=i*1.1+.3,B=Array.from({length:n},(_,j)=>[x+q*Math.cos(a+j*1.2566),y+q*Math.sin(a+j*1.2566),0]),M=Array.from({length:n},(_,j)=>[x+tx*.6+q*.82*Math.cos(a+j*1.2566),y+ty*.6+q*.82*Math.sin(a+j*1.2566),h*(.5+(j%2)*.16)]);
     S.push({...hull([...B,...M,[x+tx,y+ty,h]],STONE.obsidian,{tex:'gloss'}),d:x+y})});return scale(byDepth(S),k,{op:.97})};
-export const STONES={basalt,sandstone,marble,geode,pyrite,obsidian};
-export const stoneHeight={basalt:2.1,sandstone:1.45,marble:1.55,geode:2.3,pyrite:2,obsidian:2.1};
+/* rock salt: clear pink cubes growing out of one another, all square to the ground */
+export const halite=(k=1)=>{const B=(x,y,z,s)=>hull([x,x+s].flatMap(a=>[y,y+s].flatMap(b=>[z,z+s].map(c=>[a,b,c]))),STONE.halite,{});
+  return scale([B(-1.15,-1.05,0,1.3),B(-1.05,-.85,1.3,.62),B(.15,-1.1,0,.8),B(-.95,.25,0,.85),B(.15,.05,0,1),B(.35,.2,1,.45),B(1.15,.35,0,.42),B(.3,1.05,0,.5)],k,{op:.9})};
+/* amber: one smooth faceted drop, standing up, with smaller beads around it */
+export const amber=(k=1)=>{const drop=(x,y,R,h)=>hull([[.55,0],[1,.22],[.92,.5],[.5,.82]].flatMap(([q,t],i)=>ring(9,R*q,h*t,i*.35,x,y)).concat([[x,y,h]]),STONE.amber,{tex:'gloss'});
+  return scale([drop(-.7,-.75,.5,.8),drop(-.05,-.05,1.02,2.1),drop(.95,-.45,.4,.6),drop(-.6,.95,.42,.65),drop(.75,.75,.34,.5)],k,{op:.93})};
+export const STONES={basalt,sandstone,marble,geode,pyrite,obsidian,halite,amber};
+export const stoneHeight={basalt:2.1,sandstone:1.45,marble:1.55,geode:2.3,pyrite:2,obsidian:2.1,halite:1.95,amber:2.1};

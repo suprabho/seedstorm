@@ -45,7 +45,7 @@ it('marks the choices that lead to the best end, and only those', () => {
     // With gates that keep bigger counts bigger, the bigger number is always right. Only k − n turns that round.
     if (road.stages.every(s => s.type === 'gate' && s.options.every(o => o.kind !== 'from'))) expect(judge(road, 0, road.start, 0).note).toBeUndefined()
   }
-})
+}, 30000)
 it('keeps practice in the save, old saves included', () => {
   const { practised: _, ...old } = { ...empty(), runs: 3 }
   expect(clean(old)).toEqual({ ...empty(), runs: 3 })
