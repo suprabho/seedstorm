@@ -1,4 +1,4 @@
-import { ArrowFatLinesUp, GearSix, Lamp, MapTrifold, Plant, Play, Question } from '@phosphor-icons/react'
+import { ArrowFatLinesUp, ArrowsOutCardinal, GearSix, Lamp, MapTrifold, Plant, Play, Question } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
 import type { Region } from './engine'
 import { sea } from './kit/iso-glass.js'
@@ -10,6 +10,7 @@ import { FACTS_NEEDED, NEED, PER_LEVEL, TOP, freeLand, isBuilt, isRising, landBo
 import { BUILDINGS, WONDERS, type BuildingId, type WonderId } from './town'
 import { Big, Dots, Plain, Round, Sheet, fmt } from './ui'
 import { FACTS, sourceOf } from './wonders'
+import { spare, waiting } from './world'
 
 const isWonder = (id: PlotId): id is WonderId => WONDERS.some(w => w.id === id)
 export const nameOf = (id: PlotId) => PLOTS.find(p => p.id === id)!.name
@@ -32,7 +33,7 @@ export function Town({ save, fresh, sheet, region, setRegion, run, practise, stu
   }, [])
   // A building just finished sits at the top, so the five steps that lead on from it show below.
   useEffect(() => { if (fresh) list.current!.scrollTop = placeOf[PLOTS.findIndex(p => p.id === fresh)].top - 50 }, [fresh])
-  const free = freeLand(save), aim = aimOf(save), regions = regionsOf(save)
+  const free = freeLand(save), aim = aimOf(save), regions = regionsOf(save), news = spare(save) + waiting(save).length
   return (
     <div className="absolute inset-0 z-10 overflow-hidden">
       <canvas ref={back} aria-hidden className="absolute inset-0 size-full" />
@@ -62,7 +63,7 @@ export function Town({ save, fresh, sheet, region, setRegion, run, practise, stu
       <header className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-3 p-3 pt-[max(.75rem,var(--sat))]">
         <p className="relative flex h-11 items-center gap-2 rounded-full pill px-4 text-xl font-bold whitespace-nowrap"><Plant weight="fill" className="text-seed" /> {fmt(free)} land{landBonus(save) > 0 && <span className="absolute top-full left-4 mt-1 rounded-full bg-ink/60 px-2.5 text-base font-semibold text-[#8ff0b8]">+{landBonus(save)}% a run</span>}</p>
         <span className="flex-1" />
-        <button onClick={map} className="pointer-events-auto flex h-11 cursor-pointer items-center gap-2 rounded-full pill px-4 text-xl font-bold"><MapTrifold weight="fill" className="text-seed" /> Map</button>
+        <button onClick={map} className="pointer-events-auto relative flex h-11 cursor-pointer items-center gap-2 rounded-full pill px-4 text-xl font-bold"><MapTrifold weight="fill" className="text-seed" /> Map{news > 0 && <span className="absolute -top-1 -right-1 grid h-5.5 min-w-5.5 place-items-center rounded-full gold px-1 text-base leading-none text-ink" aria-label={`, ${news} to place or uncover`}>{news}</span>}</button>
         <Round label="Settings" onClick={settings}><GearSix weight="fill" /></Round>
       </header>
       <footer className="absolute inset-x-0 bottom-0 glass rounded-t-3xl px-5 pt-3 pb-[max(1.25rem,calc(var(--sab)+.5rem))]">
@@ -82,7 +83,8 @@ export function Town({ save, fresh, sheet, region, setRegion, run, practise, stu
 /** One mark for each level a building can have. */
 const Levels = ({ at }: { at: number }) => <Dots of={TOP} on={at} label={`Level ${at} of ${TOP}`} />
 
-export function Detail({ id, save, close, study, raise }: { id: PlotId; save: Save; close: () => void; study: () => void; raise: () => void }) {
+/** `move` is given on the map, where a building can be picked up. */
+export function Detail({ id, save, close, study, raise, move }: { id: PlotId; save: Save; close: () => void; move?: () => void; study: () => void; raise: () => void }) {
   const p = PLOTS.find(q => q.id === id)!, built = isBuilt(save, id), begun = save.claimed.includes(id), free = freeLand(save), short = !begun && free < p.land
   const need = isWonder(id) ? FACTS_NEEDED : NEED, done = isWonder(id) ? save.facts[id]?.length ?? 0 : save.right[id as BuildingId] ?? 0
   const level = levelOf(save, id), rising = isRising(save, id), top = level >= TOP, cost = levelCost(id, level + 1), can = rising || free >= cost, answered = (save.grown[id] ?? 0) % NEED
@@ -109,6 +111,7 @@ export function Detail({ id, save, close, study, raise }: { id: PlotId; save: Sa
           {FACTS[id].filter((_, i) => save.facts[id]?.includes(i)).map(f => <li key={f.page + f.ask}><b>{f.options[0]}.</b> {f.why} <a className="underline" href={sourceOf(f)} target="_blank" rel="noreferrer">Source</a></li>)}
         </ul>
       )}
+      {move && <Plain onClick={move}><ArrowsOutCardinal weight="bold" /> {save.at[id] ? 'Move it' : 'Place it on the map'}</Plain>}
       {!built && <Plain onClick={close}>Not now</Plain>}
     </Sheet>
   )

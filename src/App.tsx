@@ -45,7 +45,7 @@ export function App() {
   const [view, setView] = useState<'town' | 'road'>(() => (!kept && played(save) ? 'town' : 'road'))
   const touched = useRef(!!kept)
   const [plot, setPlot] = useState<PlotId | null>(null)
-  const [map, setMap] = useState(false)
+  const [map, setMap] = useState(false), [hold, setHold] = useState<PlotId>() // a building to place as the map opens
   const [sheet, setSheet] = useState<PlotId>()
   const [fresh, setFresh] = useState<PlotId | null>(null)
   const [region, setRegion] = useState<Region>(kept?.at.trip.region ?? 'coast')
@@ -176,9 +176,9 @@ export function App() {
       {view === 'road' && result?.practice && <Practised result={result} road={road} save={save} practise={practise} again={() => begin(road)} full={another} town={town} />}
       {view === 'road' && result && !result.practice && <Results result={result} road={road} save={save} again={() => begin(road)} fresh={another} onward={onward} town={town} />}
 
-      {view === 'town' && !plot && map && <WorldMap save={save} ready={!!hud} close={() => setMap(false)} run={runIn} practise={practise} study={study} raise={raise} />}
-      {view === 'town' && !plot && !map && <Town save={save} fresh={fresh} sheet={sheet} region={region} setRegion={setRegion} run={another} practise={practise} study={study} raise={raise} settings={() => setSettings(true)} map={() => { setFresh(null); setSheet(undefined); setMap(true) }} ready={!!hud} />}
-      {view === 'town' && plot && <Quiz key={plot} id={plot} save={save} update={update} leave={() => setPlot(null)} move={nextMove(save)} run={onward} raised={id => { setMap(false); setFresh(id) }} />}
+      {view === 'town' && !plot && map && <WorldMap save={save} update={update} hold={hold} region={region} ready={!!hud} close={() => setMap(false)} run={runIn} practise={practise} study={study} raise={raise} />}
+      {view === 'town' && !plot && !map && <Town save={save} fresh={fresh} sheet={sheet} region={region} setRegion={setRegion} run={another} practise={practise} study={study} raise={raise} settings={() => setSettings(true)} map={() => { setFresh(null); setSheet(undefined); setHold(undefined); setMap(true) }} ready={!!hud} />}
+      {view === 'town' && plot && <Quiz key={plot} id={plot} save={save} update={update} leave={() => setPlot(null)} move={nextMove(save)} run={onward} raised={id => { setMap(false); setFresh(id) }} place={id => { setPlot(null); setFresh(null); setHold(id); setMap(true) }} />}
       {back > 0 && <p role="status" className="pointer-events-none absolute inset-x-0 top-[calc(4.5rem+var(--sat))] z-40 mx-auto w-fit max-w-[94%] rounded-xl px-5 py-2 text-center text-lg font-semibold text-white pill">{paused ? 'Your run is safe. ' : ''}Go back again to leave.</p>}
       {settings && <Settings save={save} place={place} mute={mute} put={put} close={() => setSettings(false)} />}
     </main>
