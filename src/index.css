@@ -42,3 +42,7 @@ textarea:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px so
 .step-now { animation: step-now 1.8s ease-in-out infinite; filter: drop-shadow(0 0 7px rgb(255 226 120 / .75)); }
 @keyframes step-now { 50% { transform: translateY(-3px); } }
 @media (prefers-reduced-motion: reduce) { .step-now { animation: none; } }
+/* What an answer adds to the picture of its question. */
+.fresh { animation: fresh .7s .15s ease-out both; }
+@keyframes fresh { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .fresh { animation: none; } }

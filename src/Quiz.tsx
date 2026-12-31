@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { CURVES, FIELD_LENGTH, rng, wave, type Curve, type Slider } from './math'
 import { Grids } from './Grids'
 import { notLately, remember } from './deck'
+import { Picture } from './Picture'
 import { Plot } from './Plot'
 import { answerText, ask, isRight, type Answer, type Question } from './questions'
 import { FACTS_NEEDED, NEED, PER_LEVEL, isBuilt, isRising, levelOf, type PlotId, type Save } from './save'
@@ -32,7 +33,8 @@ export function Quiz({ id, save, update, leave, move, run, raised }: Props) {
   }
   const [item, setItem] = useState<Item>(() => draw())
   const [given, setGiven] = useState<{ a: Answer; ok: boolean } | null>(null)
-  const { q } = item, level = levelOf(save, id), finished = !practice && level > from, need = practice ? 2 : rising || !wonder ? NEED : FACTS_NEEDED
+  const { q } = item, picture = q.picture?.(!!given) ? q.picture : undefined
+  const level = levelOf(save, id), finished = !practice && level > from, need = practice ? 2 : rising || !wonder ? NEED : FACTS_NEEDED
   const on = practice ? Math.min(2, count) : rising ? (save.grown[id] ?? 0) - NEED * (from - 1) : wonder ? save.facts[id]?.length ?? 0 : save.right[id as BuildingId] ?? 0
 
   const submit = (a: Answer) => {
@@ -69,15 +71,17 @@ export function Quiz({ id, save, update, leave, move, run, raised }: Props) {
         <h1 className="flex-1 text-2xl font-bold">{nameOf(id)}</h1>
         <Dots of={need} on={on} />
       </header>
-      {q.kind !== 'graph' && !given && <div className="mx-auto h-[150px] shrink-0 [@media(max-height:710px)]:hidden origin-top [&>*]:origin-top [&>*]:scale-[.66]"><Plot id={id} part={partOf(save, id)} level={Math.max(1, level)} /></div>}
-      {given && !practice && <div className="mx-auto -mt-4 h-[226px] shrink-0"><Plot id={id} part={partOf(save, id)} level={Math.max(1, level)} className={given.ok ? 'grow' : ''} /></div>}
+      {q.kind !== 'graph' && !given && !picture && <div className="mx-auto h-[150px] shrink-0 [@media(max-height:710px)]:hidden origin-top [&>*]:origin-top [&>*]:scale-[.66]"><Plot id={id} part={partOf(save, id)} level={Math.max(1, level)} /></div>}
+      {given && !practice && !picture && <div className="mx-auto -mt-4 h-[226px] shrink-0"><Plot id={id} part={partOf(save, id)} level={Math.max(1, level)} className={given.ok ? 'grow' : ''} /></div>}
       <p className="mt-2 text-[1.6rem] leading-tight font-semibold text-balance">{q.ask}</p>
       {q.figure && <Grids figure={q.figure} answer={given && q.kind === 'number' ? q.answer : undefined} />}
-      <div className="flex-1" />
+      {picture && given && <Picture picture={picture} done />}
+      {picture && !given ? <div className="relative mt-2 min-h-16 flex-1"><Picture picture={picture} done={false} /></div> : <div className="flex-1" />}
       {!given && <Ask key={item.key} q={q} submit={submit} />}
       {given && (
-        <div aria-live="polite" className="mt-4 rounded-3xl glass p-5">
-          <h2 className={`flex items-center gap-2 text-3xl font-bold ${given.ok ? 'text-[#8ff0b8]' : 'text-[#ffc9a8]'}`}>{given.ok ? <><Check weight="bold" /> Right</> : <>It's {answerText(q)}</>}</h2>
+        <div aria-live="polite" className="relative mt-4 rounded-3xl glass p-5">
+          {picture && !practice && <div className="pointer-events-none absolute -top-14 right-1 h-[113px] w-[118px] [&>*]:origin-top-left [&>*]:scale-50"><Plot id={id} part={partOf(save, id)} level={Math.max(1, level)} /></div>}
+          <h2 className={`flex items-center gap-2 text-3xl font-bold ${picture && !practice ? 'pr-24' : ''} ${given.ok ? 'text-[#8ff0b8]' : 'text-[#ffc9a8]'}`}>{given.ok ? <><Check weight="bold" /> Right</> : <>It's {answerText(q)}</>}</h2>
           {given.ok && q.kind !== 'choice' && <p className="mt-1 text-xl font-bold">{answerText(q)}</p>}
           {q.kind === 'graph' && !given.ok && <Chart target={q.target} mine={given.a as Curve} />}
           <p className="mt-2 text-lg leading-snug">{q.why}</p>
