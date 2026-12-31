@@ -3,6 +3,7 @@ import { MEMORY, mergeSeen } from './deck'
 import { practiceOf } from './practice'
 import { BUILDINGS, WONDERS, type BuildingId, type WonderId } from './town'
 import { FACTS } from './wonders'
+import { HOME, joinedUp, startingSpots, tidySpots, type Spots } from './world'
 
 export type PlotId = BuildingId | WonderId
 export type Skill = { level: number; streak: number; last: number }
@@ -19,10 +20,12 @@ export type Save = {
   paid: Partial<Record<PlotId, number>> // the highest level land has been spent on, 2 or 3
   grown: Partial<Record<PlotId, number>> // questions answered towards levels above the first, 3 for each
   felled: PlotId[] // buildings whose full level has been won on the way to them
+  lands: string[] // lands uncovered on the map, the home land first
+  at: Spots // where each building stands on the map
   mute: boolean
 }
 export const NEED = 3, FACTS_NEEDED = 6, TOP = 3
-export const empty = (since = 0): Save => ({ v: 1, since, land: 0, runs: 0, wins: 0, claimed: [], right: {}, facts: {}, raised: {}, skills: {}, seen: {}, practised: [], paid: {}, grown: {}, felled: [], mute: false })
+export const empty = (since = 0): Save => ({ v: 1, since, land: 0, runs: 0, wins: 0, claimed: [], right: {}, facts: {}, raised: {}, skills: {}, seen: {}, practised: [], paid: {}, grown: {}, felled: [], lands: [HOME], at: {}, mute: false })
 /** Whether anything has been done in this town yet. */
 export const played = (s: Save) => s.runs > 0 || s.claimed.length > 0 || s.practised.length > 0 || s.land > 0
 const LAND = Object.fromEntries([...BUILDINGS, ...WONDERS].map(p => [p.id, p.land])) as Record<PlotId, number>
@@ -54,9 +57,11 @@ export const merge = (a: Save, b: Save): Save => {
     for (const k of Object.keys(y) as K[]) out[k] = out[k] === undefined ? y[k] : f(out[k]!, y[k]!)
     return out
   }
+  const raised = both(a.raised, b.raised, Math.min), lands = joinedUp([...new Set([...a.lands, ...b.lands])])
   return {
+    lands, at: tidySpots(both(a.at, b.at, (p, q) => (q.t > p.t ? q : p)), lands, id => raised[id] !== undefined),
     v: 1, since: a.since, land: Math.max(a.land, b.land), runs: Math.max(a.runs, b.runs), wins: Math.max(a.wins, b.wins), mute: a.mute,
-    claimed: [...new Set([...a.claimed, ...b.claimed])], right: both(a.right, b.right, Math.max), raised: both(a.raised, b.raised, Math.min),
+    claimed: [...new Set([...a.claimed, ...b.claimed])], right: both(a.right, b.right, Math.max), raised,
     facts: both(a.facts, b.facts, (p, q) => [...new Set([...p, ...q])].sort((x, y) => x - y)), skills: both(a.skills, b.skills, (p, q) => (p.last >= q.last ? p : q)), seen: both(a.seen, b.seen, mergeSeen),
     paid: both(a.paid, b.paid, Math.max), grown: both(a.grown, b.grown, Math.max),
     practised: [...new Set([...a.practised, ...b.practised])], felled: [...new Set([...a.felled, ...b.felled])],
@@ -81,6 +86,12 @@ export const clean = (x: unknown): Save | null => {
     const paid = n(o.paid?.[id], TOP), grown = n(o.grown?.[id], NEED * (paid - 1))
     if (paid > 1) { out.paid[id] = paid; if (grown) out.grown[id] = grown }
   }
+  const built = Object.keys(out.raised) as PlotId[]
+  if (!o.at || typeof o.at !== 'object') return { ...out, ...startingSpots(built) } // a town from before the map could be arranged
+  if (Array.isArray(o.lands)) out.lands = joinedUp([...new Set([HOME, ...o.lands.filter(l => typeof l === 'string' && /^-?\d,-?\d$/.test(l))])])
+  const spots: Spots = {}
+  for (const id of built) { const p = o.at[id]; if (p && Number.isInteger(p.x) && Number.isInteger(p.y)) spots[id] = { x: p.x, y: p.y, t: n(p.t, 1e14) } }
+  out.at = tidySpots(spots, out.lands, id => built.includes(id))
   return out
 }
 export const toBackup = (s: Save) => btoa(JSON.stringify(s))
