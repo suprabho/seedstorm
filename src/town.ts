@@ -1,8 +1,8 @@
 import type { Thing } from './kit/iso-kit.js'
-import { BUILDINGS as SHAPES, WONDERS as WONDER_SHAPES } from './kit/iso-kit.js'
+import { BUILDINGS as SHAPES, WONDERS as WONDER_SHAPES, atLevel } from './kit/iso-kit.js'
 import { BASE, type Kit } from './math'
 
-export type BuildingId = 'granary' | 'aqueduct' | 'orchard' | 'lighthouse' | 'observatory' | 'weatherTower'
+export type BuildingId = 'granary' | 'aqueduct' | 'orchard' | 'lighthouse' | 'observatory' | 'weatherTower' | 'workshop' | 'clockTower' | 'pyramid' | 'signalHouse'
 export type WonderId = 'library' | 'garden' | 'stepwell' | 'planetarium'
 export type Building = { id: BuildingId; name: string; idea: string; land: number; gains: string; adds: Partial<Kit> }
 export type Wonder = { id: WonderId; name: string; idea: string; land: number; gains: string }
@@ -14,6 +14,10 @@ export const BUILDINGS: Building[] = [
   { id: 'lighthouse', name: 'Lighthouse', idea: 'Angles and waves', land: 1400, gains: 'Sine curves', adds: { curves: ['sine'] } },
   { id: 'observatory', name: 'Observatory', idea: 'Calculus', land: 1800, gains: 'Derivative and integral gates', adds: { gates: ['slope', 'integral'] } },
   { id: 'weatherTower', name: 'Weather tower', idea: 'Chance, counting and vectors', land: 2200, gains: 'Combination gates and obsidian', adds: { gates: ['choose'], stones: ['obsidian'] } },
+  { id: 'workshop', name: 'Workshop', idea: 'Shapes and solids', land: 2600, gains: 'Halite, a stone that takes a cube number', adds: { stones: ['halite'] } },
+  { id: 'clockTower', name: 'Clock tower', idea: 'Remainders and cycles', land: 3000, gains: 'Amber, a stone that takes your remainder', adds: { stones: ['amber'] } },
+  { id: 'pyramid', name: 'Pyramid', idea: 'Sums and patterns', land: 3400, gains: 'Gates that add 1 + 2 + 3 and so on', adds: { gates: ['sum'] } },
+  { id: 'signalHouse', name: 'Signal house', idea: 'Binary and codes', land: 3800, gains: 'Binary gates', adds: { gates: ['binary'] } },
 ]
 export const WONDERS: Wonder[] = [
   { id: 'library', name: 'Great Library', idea: 'History', land: 600, gains: 'Al-Khwarizmi joins you and can undo one gate each run' },
@@ -21,7 +25,9 @@ export const WONDERS: Wonder[] = [
   { id: 'stepwell', name: 'Stepwell', idea: 'Culture', land: 600, gains: 'A new region: the sandstone road at dusk' },
   { id: 'planetarium', name: 'Planetarium', idea: 'Astronomy', land: 600, gains: 'A new region: the night road' },
 ]
-export const shapeOf = (id: BuildingId | WonderId): Thing => ({ ...SHAPES, ...WONDER_SHAPES })[id]()
+/** The order the path goes in. The four newest come last, so a town begun before them keeps its place on the path. */
+export const PLOTS = [...BUILDINGS.slice(0, 6), ...WONDERS, ...BUILDINGS.slice(6)]
+export const shapeOf = (id: BuildingId | WonderId, level = 1): Thing => atLevel(({ ...SHAPES, ...WONDER_SHAPES })[id](), level)
 
 /** Everything the road may use once these buildings stand. `recent` ones are favoured. */
 export const kitFor = (built: BuildingId[], recent: BuildingId[] = []): Kit => {

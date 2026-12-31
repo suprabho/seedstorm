@@ -834,6 +834,7 @@ const REGIONS: Record<Region, { road: number[]; rocks: Rock[]; sky: (k: CanvasRe
 const ROCKS: Record<Rock, { chip: string; glow: string }> = {
   basalt: { chip: STONE.basaltB, glow: STONE.basaltB }, sandstone: { chip: STONE.sand1, glow: STONE.sand1 }, marble: { chip: STONE.marble, glow: PAL.blossom },
   geode: { chip: STONE.crystal, glow: STONE.crystal }, pyrite: { chip: STONE.pyrite, glow: STONE.pyrite }, obsidian: { chip: STONE.obsidian, glow: STONE.crystal },
+  halite: { chip: STONE.halite, glow: PAL.blossom }, amber: { chip: STONE.amber, glow: STONE.amber },
 }
 /** The road's colour drifts slowly with position, so it never looks flat and never looks tiled. */
 const roadTint = (u: number, v: number, [R, G, B]: number[]) => {
@@ -842,7 +843,7 @@ const roadTint = (u: number, v: number, [R, G, B]: number[]) => {
 }
 const RIGHT = '#12A66A', WRONG = '#D62463'
 const KINDS = ['tetra', 'cube', 'octa', 'deca', 'dodeca', 'icosa']
-const RUBBLE: Rock[] = ['sandstone', 'geode', 'pyrite', 'obsidian', 'marble', 'basalt']
+const RUBBLE: Rock[] = ['sandstone', 'geode', 'pyrite', 'obsidian', 'marble', 'basalt', 'halite', 'amber']
 const FIELD: Rock = 'marble' // pale, so the highlight on stones the curve will hit shows clearly
 /** Road tiles are solid, so no seam shows where two overlap. */
 const ground = (c: string): Thing => Object.assign(tile(c), { op: 1 })

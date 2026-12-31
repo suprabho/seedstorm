@@ -7,7 +7,7 @@ import { WorldMap } from './MapScreen'
 import { Quiz, Sliders } from './Quiz'
 import { aimOf, nextMove, stretchOf } from './path'
 import { PRACTICE, fullRoad, makePractice, practiceOf, stretchWith, type Verdict } from './practice'
-import { clean, empty, freeLand, fromBackup, isBuilt, played, toBackup, useSave, type PlotId, type Save } from './save'
+import { clean, empty, freeLand, fromBackup, isBuilt, landBonus, landFrom, payLevel, played, toBackup, useSave, type PlotId, type Save } from './save'
 import { setMuted, sfx, wake } from './sound'
 import { Lesson, MoveLabel, StepsMenu } from './Steps'
 import { Town, regionsOf } from './TownScreen'
@@ -28,8 +28,13 @@ const RULES: Record<Barrier['kind'], [string, string]> = {
   sandstone: ['Sandstone', 'takes a percentage, then the same percentage of what is left.'],
   pyrite: ['Pyrite', 'takes a square number.'],
   ice: ['Ice', 'takes a multiple of a logarithm. log₂ 64 is 6, because 2⁶ is 64.'],
+  halite: ['Halite', 'takes a cube number. 4³ is 4 × 4 × 4 = 64.'],
+  amber: ['Amber', 'takes what is left over when you divide your count, times a number. 23 mod 7 is 2.'],
   obsidian: ['Obsidian', 'is free if your count is prime. If not, it takes the number.'],
 }
+
+/** A finished run. `cleared` already has the town's bonus in it. */
+type Done = Result & { bonus: number }
 
 export function App() {
   const host = useRef<HTMLDivElement>(null), game = useRef<Game | null>(null)
@@ -46,7 +51,7 @@ export function App() {
   const [road, setRoad] = useState<Road>(() => kept?.road ?? (played(save) ? fullRoad(stretchOf(save), newSeed, kitOf(save)) : makePractice(PRACTICE.granary[0].id, newSeed())))
   const roadNow = useRef(road); roadNow.current = road
   const [hud, setHud] = useState<Hud | null>(null)
-  const [result, setResult] = useState<Result | null>(null)
+  const [result, setResult] = useState<Done | null>(null)
   const [paused, setPaused] = useState(false)
   const [back, setBack] = useState(0) // counts swipes back that the game caught
   const [settings, setSettings] = useState(false)
@@ -56,7 +61,7 @@ export function App() {
     const g = new Game()
     let gone = false
     g.onHud = setHud
-    g.onDone = r => { dropRun(); setResult(r); update(s => r.practice
+    g.onDone = done => { dropRun(); const bonus = landBonus(latest.current), r = { ...done, bonus, cleared: landFrom(latest.current, done.cleared) }; setResult(r); update(s => r.practice
       ? { ...s, land: s.land + r.cleared, practised: r.won && !s.practised.includes(r.practice) ? [...s.practised, r.practice] : s.practised }
       : { ...s, land: s.land + r.cleared, runs: s.runs + 1, wins: s.wins + (r.won ? 1 : 0), felled: r.won && !s.felled.includes(stretchOf(s)) ? [...s.felled, stretchOf(s)] : s.felled }) }
     g.init(host.current!).then(() => {
@@ -96,6 +101,8 @@ export function App() {
     wake(); touched.current = true; setFresh(null); setSheet(undefined); setPlot(id)
     update(s => (s.claimed.includes(id) ? s : { ...s, claimed: [...s.claimed, id] }))
   }
+  /** Spends land on a building's next level if none is under way, then asks its questions. */
+  const raise = (id: PlotId) => { wake(); touched.current = true; setFresh(null); setSheet(undefined); update(s => payLevel(s, id)); setPlot(id) }
   /** On to whatever the path has next: practice, the full level or a building. */
   const onward = () => { const m = nextMove(latest.current); if (m.kind === 'practise') practise(m.step.id); else if (m.kind === 'build') town(m.id); else another() }
   const mute = () => update(s => ({ ...s, mute: !s.mute }))
@@ -168,8 +175,8 @@ export function App() {
       {view === 'road' && result?.practice && <Practised result={result} road={road} save={save} practise={practise} again={() => begin(road)} full={another} town={town} />}
       {view === 'road' && result && !result.practice && <Results result={result} road={road} save={save} again={() => begin(road)} fresh={another} onward={onward} town={town} />}
 
-      {view === 'town' && !plot && map && <WorldMap save={save} ready={!!hud} close={() => setMap(false)} run={runIn} practise={practise} study={study} />}
-      {view === 'town' && !plot && !map && <Town save={save} fresh={fresh} sheet={sheet} region={region} setRegion={setRegion} run={another} practise={practise} study={study} settings={() => setSettings(true)} map={() => { setFresh(null); setSheet(undefined); setMap(true) }} ready={!!hud} />}
+      {view === 'town' && !plot && map && <WorldMap save={save} ready={!!hud} close={() => setMap(false)} run={runIn} practise={practise} study={study} raise={raise} />}
+      {view === 'town' && !plot && !map && <Town save={save} fresh={fresh} sheet={sheet} region={region} setRegion={setRegion} run={another} practise={practise} study={study} raise={raise} settings={() => setSettings(true)} map={() => { setFresh(null); setSheet(undefined); setMap(true) }} ready={!!hud} />}
       {view === 'town' && plot && <Quiz key={plot} id={plot} save={save} update={update} leave={() => setPlot(null)} move={nextMove(save)} run={onward} raised={id => { setMap(false); setFresh(id) }} />}
       {back > 0 && <p role="status" className="pointer-events-none absolute inset-x-0 top-[calc(4.5rem+var(--sat))] z-40 mx-auto w-fit max-w-[94%] rounded-xl px-5 py-2 text-center text-lg font-semibold text-white pill">{paused ? 'Your run is safe. ' : ''}Go back again to leave.</p>}
       {settings && <Settings save={save} place={place} mute={mute} put={put} close={() => setSettings(false)} />}
@@ -230,13 +237,13 @@ function Settings({ save, place, mute, put, close }: { save: Save; place: string
   )
 }
 
-function Practised({ result, road, save, practise, again, full, town }: { result: Result; road: Road; save: Save; practise: (id: string) => void; again: () => void; full: () => void; town: (see?: PlotId) => void }) {
+function Practised({ result, road, save, practise, again, full, town }: { result: Done; road: Road; save: Save; practise: (id: string) => void; again: () => void; full: () => void; town: (see?: PlotId) => void }) {
   const { won, n } = result, id = result.practice!, all = nextMove(save).kind === 'level'
   return (
     <section className="absolute inset-0 flex flex-col justify-end overflow-y-auto bg-ink/20">
       <div className="mx-auto w-full max-w-xl glass rounded-t-3xl px-6 pt-6 pb-[calc(1.5rem+var(--sab))]">
         <h2 className="text-4xl leading-none font-bold">{!won ? 'The stone held' : all ? 'Ready for the Monolith' : 'The stone broke'}</h2>
-        <p className="mt-2 text-lg leading-snug">You brought <b>{fmt(n)}</b> shapes. It needed {fmt(road.monolith)}. <b>+{fmt(result.cleared)} land.</b></p>
+        <p className="mt-2 text-lg leading-snug">You brought <b>{fmt(n)}</b> shapes. It needed {fmt(road.monolith)}. <b>+{fmt(result.cleared)} land{result.bonus > 0 && `, with your town's ${result.bonus}% extra`}.</b></p>
         <details className="mt-1" open={!won}>
           <summary className="cursor-pointer py-2 text-xl font-bold">Compare with the best route</summary>
           <div className="mt-1 grid grid-cols-2 gap-4"><Route title="Yours" steps={result.steps} /><Route title="Best" steps={road.best} /></div>
@@ -253,7 +260,7 @@ function Practised({ result, road, save, practise, again, full, town }: { result
   )
 }
 
-function Results({ result, road, save, again, fresh, onward, town }: { result: Result; road: Road; save: Save; again: () => void; fresh: () => void; onward: () => void; town: (see?: PlotId) => void }) {
+function Results({ result, road, save, again, fresh, onward, town }: { result: Done; road: Road; save: Save; again: () => void; fresh: () => void; onward: () => void; town: (see?: PlotId) => void }) {
   const { won, n } = result, free = freeLand(save)
   const move = nextMove(save), aim = aimOf(save), Main = move.kind === 'level' ? Big : Plain
   return (
@@ -261,7 +268,7 @@ function Results({ result, road, save, again, fresh, onward, town }: { result: R
       <div className="mx-auto mt-28 min-h-[calc(100%-7rem)] max-w-xl glass rounded-t-3xl px-6 pt-6 pb-[calc(2.5rem+var(--sab))]">
         <h2 className="text-4xl leading-none font-bold">{won ? 'The Monolith fell' : 'The Monolith held'}</h2>
         <p className="mt-2 text-lg leading-snug">You brought <b>{fmt(n)}</b> shapes. It needed {fmt(road.monolith)}. You smashed {result.smashed} stones.</p>
-        <p className="mt-3 rounded-2xl bg-white/14 px-4 py-2 text-xl"><b>+{fmt(result.cleared)} land.</b> You have {fmt(free)} to build on.{aim && !aim.begun && aim.short > 0 && ` The ${aim.name} needs ${fmt(aim.short)} more.`}</p>
+        <p className="mt-3 rounded-2xl bg-white/14 px-4 py-2 text-xl"><b>+{fmt(result.cleared)} land{result.bonus > 0 && `, with your town's ${result.bonus}% extra`}.</b> You have {fmt(free)} to build on.{aim && !aim.begun && aim.short > 0 && ` The ${aim.name} needs ${fmt(aim.short)} more.`}</p>
         <Bars mine={n} need={road.monolith} best={road.bestCount} />
         {move.kind !== 'level' && <Big onClick={onward}><MoveLabel move={move} /></Big>}
         <Main onClick={fresh}><Shuffle weight="bold" /> New road</Main>

@@ -95,6 +95,34 @@ export const PRACTICE: Record<PlotId, Practice[]> = {
     { id: 'starPlan', name: 'Think ahead', hint: 'Read the whole road before you start. The biggest number is not always right.', start: [15, 40], ahead: true, needs: freeStone, parts: [{ gate: ['add', 'times'] }, { wall: ['geode', 'geode', 'obsidian'] }, { gate: ['percent', 'times'] }], used: hasStone('geode', 'obsidian') },
     { id: 'starAll', name: 'Everything at once', hint: 'A gate, a wall and a curve. Take each one slowly.', start: [20, 50], parts: [{ gate: ['log', 'power'] }, { wall: ['ice', 'pyrite', 'sandstone'] }, { curve: 'parabola' }], used: hasGate('log', 'power') },
   ],
+  workshop: [
+    { id: 'shopRoots', name: 'Roots or logs', hint: 'Both grow slowly. √64 is 8 and log₂ 64 is 6, so look at the number in front.', start: [16, 64], parts: [{ gate: ['log', 'root'] }, { gate: ['times', 'add'] }, { gate: ['root', 'log'] }], used: hasGate('log', 'root') },
+    { id: 'shopWalls', name: 'Three rules at once', hint: 'A square, a logarithm and a prime check. Turn each one into a number first.', start: [60, 160], parts: [{ wall: ['pyrite', 'ice', 'obsidian'] }, { gate: ['add', 'times'] }, { wall: ['ice', 'obsidian', 'pyrite'] }], used: hasStone('pyrite', 'ice', 'obsidian') },
+    { id: 'shopFlip', name: 'Square or subtract', hint: 'n² ÷ k rewards a big count. k − n rewards a small one.', start: [12, 30], parts: [{ gate: ['square', 'from'] }, { gate: ['percent', 'times'] }, { gate: ['from', 'square'] }], used: hasGate('square', 'from') },
+    { id: 'shopArea', name: 'Area or power', hint: '∫₀ⁿ x dx is n² ÷ 2. A power multiplies by the same amount whatever your count.', start: [12, 30], parts: [{ gate: ['integral', 'power'] }, { gate: ['slope', 'percent'] }, { gate: ['power', 'integral'] }], used: hasGate('integral', 'power', 'slope') },
+    { id: 'shopArc', name: 'Curve, then save', hint: 'Double on the bend, then give away as little as you can.', start: [30, 70], parts: [{ curve: 'parabola' }, { wall: ['sandstone', 'ice', 'marble'] }, { gate: ['choose', 'percent'] }], used: r => r.stages.some(s => s.type === 'curve') && hasGate('choose', 'percent')(r) },
+  ],
+  clockTower: [
+    { id: 'cubes', name: 'Cube stones', hint: 'Halite takes a cube number. 4³ is 4 × 4 × 4 = 64.', start: [100, 300], parts: [{ wall: ['halite', 'halite', 'marble'] }, { gate: ['add', 'times'] }, { wall: ['halite', 'basalt', 'marble'] }], used: hasStone('halite') },
+    { id: 'cubeSquare', name: 'Cubes or squares', hint: 'A small cube can beat a big square. 4³ is 64, and 9² is 81.', start: [120, 300], parts: [{ wall: ['halite', 'pyrite', 'pyrite'] }, { gate: ['percent', 'add'] }, { wall: ['pyrite', 'halite', 'sandstone'] }], used: hasStone('halite', 'pyrite') },
+    { id: 'cubeGrow', name: 'Grow past a cube', hint: 'A cube takes the same from everyone, so it hurts less when you are big.', start: [40, 90], parts: [{ gate: ['times', 'timesAdd'] }, { gate: ['percent', 'add'] }, { wall: ['halite', 'marble', 'sandstone'] }], used: hasStone('halite', 'marble', 'sandstone') },
+    { id: 'cubeFree', name: 'Free, or a cube', hint: 'Check for a free stone first. If there is none, compare the prices.', start: [60, 150], needs: freeStone, parts: [{ wall: ['geode', 'obsidian', 'halite'] }, { gate: ['add', 'timesAdd'] }, { wall: ['geode', 'halite', 'marble'] }], used: hasStone('geode', 'obsidian') },
+    { id: 'cubeWave', name: 'Ride, then break', hint: 'Double on the wave first. Then find the cheapest stone.', start: [50, 120], parts: [{ curve: 'sine' }, { wall: ['halite', 'pyrite', 'ice'] }, { gate: ['power', 'times'] }], used: r => r.stages.some(s => s.type === 'curve') && hasStone('halite', 'pyrite', 'ice')(r) },
+  ],
+  pyramid: [
+    { id: 'leftover', name: 'What is left over', hint: '23 mod 7 is what remains after taking out all the sevens: 23 − 21 = 2. Amber takes that, times its number.', start: [30, 90], parts: [{ wall: ['amber', 'amber', 'basalt'] }, { gate: ['add', 'times'] }, { wall: ['amber', 'amber', 'marble'] }], used: hasStone('amber') },
+    { id: 'evenly', name: 'Nothing left over', hint: 'If your count divides exactly, the remainder is 0 and amber is free.', start: [30, 90], needs: freeStone, parts: [{ wall: ['amber', 'amber', 'amber'] }, { gate: ['add', 'timesAdd'] }, { wall: ['amber', 'amber', 'basalt'] }], used: hasStone('amber') },
+    { id: 'aimAmber', name: 'Make it divide', hint: 'A count that divides exactly gets past a geode or amber for free. Choose the gate that sets it up, even if it gives you less at first.', start: [12, 40], ahead: true, needs: freeStone, parts: [{ gate: NUMBERS }, { wall: ['amber', 'geode', 'basalt'] }, { gate: NUMBERS }], used: hasStone('amber', 'geode') },
+    { id: 'amberGeode', name: 'Amber or geode', hint: 'A near miss on a geode costs the full price. On amber it can cost a little or a lot.', start: [40, 120], parts: [{ wall: ['amber', 'geode', 'basalt'] }, { gate: ['add', 'addTimes'] }, { wall: ['amber', 'geode', 'halite'] }], used: hasStone('amber', 'geode') },
+    { id: 'amberLine', name: 'Line, then leftovers', hint: 'Hit 12 stones to double. Then work out each remainder.', start: [20, 60], parts: [{ curve: 'line' }, { wall: ['amber', 'marble', 'basalt'] }, { gate: ['add', 'times'] }], used: r => r.stages.some(s => s.type === 'curve') && hasStone('amber', 'marble')(r) },
+  ],
+  signalHouse: [
+    { id: 'sums', name: 'Add them all up', hint: 'Pair the ends: 1 + 2 + … + 10 is five pairs of 11, which is 55.', start: [20, 60], parts: [{ gate: ['sum', 'times'] }, { gate: ['sum', 'add'] }, { gate: ['sum', 'times'] }], used: hasGate('sum') },
+    { id: 'sumPercent', name: 'Sum or percent', hint: '1 + 2 + … + k is k × (k + 1) ÷ 2. Compare it with a share of your count.', start: [30, 80], parts: [{ gate: ['sum', 'percent'] }, { gate: ['sum', 'half'] }, { gate: ['sum', 'percent'] }], used: hasGate('sum', 'percent') },
+    { id: 'sumWays', name: 'Two ways to count', hint: 'C(8,2) is 28, and 1 + 2 + … + 7 is 28 too. That is no accident.', start: [20, 60], parts: [{ gate: ['sum', 'choose'] }, { wall: ['amber', 'marble', 'basalt'] }, { gate: ['choose', 'sum'] }], used: hasGate('sum', 'choose') },
+    { id: 'sumPlan', name: 'Sum up to free', hint: 'Choose the gate that makes a stone free, even if it gives you less at first.', start: [15, 50], ahead: true, needs: freeStone, parts: [{ gate: ['sum', 'add'] }, { wall: ['geode', 'amber', 'basalt'] }, { gate: ['add', 'times'] }], used: hasStone('geode', 'amber') },
+    { id: 'sumPower', name: 'Sum or power', hint: 'The sum is a fixed number to add. The power grows with your count.', start: [20, 60], parts: [{ gate: ['sum', 'power'] }, { wall: ['halite', 'marble', 'amber'] }, { gate: ['power', 'sum'] }], used: hasGate('sum', 'power') },
+  ],
 }
 const ALL = Object.values(PRACTICE).flat()
 export const practiceOf = (id: string) => ALL.find(p => p.id === id)

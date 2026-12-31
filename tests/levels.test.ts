@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest'
+import { apply, barrierCost, barrierSum, gateSum, makePair, rng } from '../src/math'
+import { nextMove, stretchOf } from '../src/path'
+import { NEED, clean, empty, freeLand, fromBackup, isRising, landBonus, landFrom, levelCost, levelOf, merge, payLevel, toBackup, type Save } from '../src/save'
+
+const town: Save = { ...empty(5), land: 1000, claimed: ['granary'], raised: { granary: 1 }, right: { granary: 3 } }
+const answer = (s: Save): Save => ({ ...s, grown: { ...s.grown, granary: (s.grown.granary ?? 0) + 1 } })
+describe('levels', () => {
+  it('take land and three answers each, up to level 3', () => {
+    expect([levelOf(empty(), 'granary'), levelOf(town, 'granary')]).toEqual([0, 1])
+    let s = payLevel(town, 'granary')
+    expect(freeLand(s)).toBe(700 - levelCost('granary', 2)); expect(isRising(s, 'granary')).toBe(true); expect(payLevel(s, 'granary')).toBe(s)
+    for (let i = 0; i < NEED; i++) { expect(levelOf(s, 'granary')).toBe(1); s = answer(s) }
+    expect(levelOf(s, 'granary')).toBe(2); expect(isRising(s, 'granary')).toBe(false); expect(landBonus(s)).toBe(10); expect(landFrom(s, 205)).toBe(226)
+    s = payLevel(s, 'granary'); expect(freeLand(s)).toBe(1000 - 300 - 150 - 300)
+    for (let i = 0; i < NEED; i++) s = answer(s)
+    expect(levelOf(s, 'granary')).toBe(3); expect(payLevel({ ...s, land: 1e6 }, 'granary').paid.granary).toBe(3)
+  })
+  it('need a finished building and enough land', () => {
+    expect(payLevel(town, 'aqueduct')).toBe(town); const poor = { ...town, land: 400 }; expect(payLevel(poor, 'granary')).toBe(poor)
+  })
+  it('survive a backup and a merge, and leave the path alone', () => {
+    const s = answer(payLevel(town, 'granary'))
+    expect(fromBackup(toBackup(s))).toEqual(s); expect(merge(s, town)).toEqual(s); expect(merge(town, s)).toEqual(s)
+    expect(nextMove(s)).toEqual(nextMove(town)); expect(stretchOf(s)).toBe('aqueduct')
+  })
+  it('take saves from before there were levels, and drop nonsense', () => {
+    const { paid: _p, grown: _g, ...old } = town
+    expect(clean(old)).toEqual(town)
+    expect(clean({ ...town, paid: { granary: 9, aqueduct: 2 }, grown: { granary: 99, aqueduct: 3 } })).toMatchObject({ paid: { granary: 3 }, grown: { granary: 6 } })
+    expect(clean({ ...town, grown: { granary: 5 } })).toEqual(town)
+  })
+})
+describe('the new stones and gates', () => {
+  it('follow their rules', () => {
+    expect(barrierCost({ kind: 'halite', side: 4 }, 100)).toBe(64); expect(barrierSum({ kind: 'halite', side: 4 }, 100)).toBe('100 − 4³ = 36')
+    const amber = { kind: 'amber', divisor: 7, times: 5 } as const
+    expect([23, 84, -3].map(n => barrierCost(amber, n))).toEqual([10, 0, 20])
+    expect(barrierSum(amber, 23)).toBe('23 − 5 × 2 = 13'); expect(barrierSum(amber, 84)).toBe('84 mod 7 = 0: free'); expect(barrierSum(amber, 23.5)).toBe('23.5 − 5 × 2.5 = 11')
+  })
+  it('add exactly what their labels say', () => {
+    const r = rng(8)
+    for (const kind of ['sum', 'binary']) for (const n of [8, 20, 75, 400, 3000]) for (let i = 0; i < 40; i++) {
+      const g = makePair(r, { gates: [kind, 'times'], stones: [], curves: [] }, 1, n, n).find(q => q.kind === kind)!, by = apply({ type: 'gate', options: [g, g] }, 0, n) - n
+      const m = g.label.match(/(\d+)(?:\)|₂)$/)!; expect(by).toBe(kind === 'sum' ? (+m[1] * (+m[1] + 1)) / 2 : parseInt(m[1], 2)); expect(gateSum(g, n)).toContain('=')
+    }
+  })
+})

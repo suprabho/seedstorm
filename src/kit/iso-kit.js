@@ -47,7 +47,7 @@ export const box=(x0,y0,z0,x1,y1,z1,c,o)=>{const F=[
 export const ring=(n,r,z,a0=0,cx=0,cy=0)=>Array.from({length:n},(_,i)=>{const a=a0+i*2*Math.PI/n;return[cx+r*Math.cos(a),cy+r*Math.sin(a),z]});
 export const prism=(n,r0,r1,z0,z1,c,o={})=>hull([...ring(n,r0,z0,o.rot||0,o.x,o.y),...(r1?ring(n,r1,z1,o.rot||0,o.x,o.y):[[o.x||0,o.y||0,z1]])],c,o);
 export const roadBox=(u0,u1,v0,v1,z0,z1,c,o)=>hull([u0,u1].flatMap(u=>[v0,v1].flatMap(v=>[z0,z1].map(z=>road(u,v,z)))),c,o);
-export const move=(s,x,y,z=0)=>Array.isArray(s)?s.map(q=>move(q,x,y,z)):({...s,F:s.F.map(f=>({n:f.n,p:f.p.map(p=>[p[0]+x,p[1]+y,p[2]+z])}))});
+export const move=(s,x,y,z=0)=>Array.isArray(s)?s.map(q=>move(q,x,y,z)):({...s,bb:undefined,F:s.F.map(f=>({...f,p:f.p.map(p=>[p[0]+x,p[1]+y,p[2]+z])}))});
 /* extrude a flat outline (list of [along,z]) along y (axis 'y') or x */
 export function extrude(poly,d0,d1,c,o={}){
   const m=o.axis==='x'?(a,z,d)=>[d,a,z]:(a,z,d)=>[a,d,z],nn=o.axis==='x'?(a,z)=>[0,a,z]:(a,z)=>[a,0,z];
@@ -139,6 +139,39 @@ export const observatory=()=>Object.assign([prism(10,1.15,1.15,0,.3,PAL.stone),p
   hull([[.1,-.15,2],[.1,.15,2],[.25,-.15,1.75],[.25,.15,1.75],[1.5,-.2,3.05],[1.5,.2,3.05],[1.7,-.2,2.7],[1.7,.2,2.7]],PAL.seed)],{ordered:true});
 export const weatherTower=()=>{const S=[];let z=0;[[1.5,PAL.white,0],[1.2,PAL.water,.3],[1,PAL.white,.9],[.8,PAL.blossom,.2],[.6,PAL.white,.7]].forEach(([s,c,a])=>{S.push(hull([...ring(4,s*.7,z,a+Math.PI/4),...ring(4,s*.7,z+s*.7,a+Math.PI/4)],c));z+=s*.7});
   S.push(solid('ball',.42,PAL.white,z+.42),solid('ball',.3,PAL.white,z+.34,{x:.4,y:-.3}),solid('ball',.28,PAL.white,z+.3,{x:-.2,y:.45}));return Object.assign(S,{ordered:true})};
+/* a sawtooth workshop with one of each solid on its yard */
+export const workshop=()=>{const S=[box(-1.6,-1.3,0,1.6,1.3,.15,PAL.stone),box(-1.4,-1.1,.15,1,.35,1.15,PAL.white)];
+  for(let i=0;i<3;i++){const x=-1.4+i*.8;S.push(extrude([[x,1.15],[x+.8,1.15],[x+.8,1.3],[x,1.85]],-1.1,.35,i===1?PAL.cobalt:PAL.gate))}
+  S.push(box(-1.05,.35,.15,-.6,.4,.85,PAL.cobalt),box(-.3,.35,.5,.55,.4,.9,PAL.water),solid('cube',.42,PAL.seed,.4,{x:-1.05,y:.92}),prism(12,.27,.27,.15,.75,PAL.leafB,{x:-.2,y:.9}),prism(4,.36,0,.15,.85,PAL.blossom,{x:.55,y:.9,rot:Math.PI/4}),solid('icosa',.3,PAL.water,.45,{x:1.25,y:.7}));
+  return Object.assign(S,{ordered:true})};
+/* a tower with a clock on both faces you can see */
+export const clockTower=()=>{const S=[box(-1.1,-1.1,0,1.1,1.1,.25,PAL.stone),box(-.75,-.75,.25,.75,.75,2.1,PAL.white),box(-.85,-.85,2.1,.85,.85,3.3,PAL.cobalt)];
+  const disc=(q,c,d,k=16)=>[0,1].map(side=>({F:[{n:side?[1,0,0]:[0,1,0],p:Array.from({length:k},(_,i)=>{const a=i*2*Math.PI/k,u=q*Math.cos(a),z=2.7+q*Math.sin(a);return side?[d,u,z]:[u,d,z]})}],c,even:true}));
+  const hand=(a,l,w,d)=>[0,1].map(side=>({F:[{n:side?[1,0,0]:[0,1,0],p:[[-w,0],[w,0],[w*.5,l],[-w*.5,l]].map(([u,v])=>{const s=side?-1:1,x=(u*Math.cos(a)+v*Math.sin(a))*s,z=2.7-u*Math.sin(a)+v*Math.cos(a);return side?[d,x,z]:[x,d,z]})}],c:PAL.ink,even:true}));
+  S.push(...disc(.52,PAL.seed,.86),...disc(.42,PAL.white,.87),...hand(1.05,.24,.05,.88),...hand(-.3,.36,.04,.89));
+  S.push(box(-.95,-.95,3.3,.95,.95,3.42,PAL.white),hull([...ring(4,1.2,3.42,Math.PI/4),[0,0,4.4]],PAL.gate));for(const z of[.8,1.4])S.push(box(-.2,.75,z,.2,.77,z+.35,PAL.water),box(.75,-.2,z,.77,.2,z+.35,PAL.water));
+  return Object.assign(S,{ordered:true})};
+/* 1 + 2 + 3 + ...: each layer is one block longer than the one above */
+export const pyramid=(k=5)=>{const S=[],C=[PAL.sand,PAL.gate,PAL.sand,PAL.blossom,PAL.sand],s=.58,h=.46;
+  for(let i=0;i<k;i++){const n=k-i,o=-n*s/2;for(let a=0;a<n;a++)for(let b=0;b<n;b++)if(a===n-1||b===n-1)S.push(box(o+a*s,o+b*s,i*h,o+a*s+s-.03,o+b*s+s-.03,i*h+h,(a+b)%2?C[i%5]:mix(C[i%5],'#ffffff',.35)))
+    if(n>1)S.push(box(o,o,i*h,o+(n-1)*s,o+(n-1)*s,i*h+h,C[i%5]))}
+  S.push(solid('octa',.26,PAL.seed,k*h+.3));return Object.assign(S.sort((a,b)=>{const p=bb(a),q=bb(b);return p[2]-q[2]||(p[3]+p[4])-(q[3]+q[4])}),{ordered:true})};
+/* lamps lit and unlit up the wall spell a number in binary, under a dish */
+export const signalHouse=()=>{const S=[box(-1.25,-1.25,0,1.25,1.25,.2,PAL.stone),box(-1,-1,.2,1,1,2.4,PAL.leaf)],on=[[1,0,1,1],[0,1,1,0],[1,1,0,1]];
+  on.forEach((row,j)=>row.forEach((v,i)=>{const a=-.78+i*.42,z=.5+j*.6,c=v?PAL.seed:PAL.ink;S.push(box(a,1,z,a+.3,1.05,z+.38,c),box(1,-a-.3,z,1.05,-a,z+.38,c))}));
+  S.push(box(-1.1,-1.1,2.4,1.1,1.1,2.55,PAL.white),prism(8,.2,.12,2.55,3.3,PAL.white),prism(12,.12,.72,3.3,3.62,PAL.water),solid('ball',.17,PAL.gate,3.85));return Object.assign(S,{ordered:true})};
+/* ---- levels: the same building, raised up and lit ---- */
+export function atLevel(t,level=1){
+  if(level<2)return t;
+  const B=t.filter(s=>!s.flat).map(bb).filter(b=>b[2]<.5),lo=q=>Math.min(...B.map(b=>b[q])),hi=q=>Math.max(...B.map(b=>b[q+3])),gold=level>2,S=[];
+  const x0=lo(0)-.22,y0=lo(1)-.22,x1=hi(0)+.22,y1=hi(1)+.22;let z=0;
+  S.push(box(x0,y0,0,x1,y1,.2,PAL.white));z=.2;
+  if(gold){S.push(box(x0+.1,y0+.1,.2,x1-.1,y1-.1,.4,PAL.seed));z=.4}
+  const post=(x,y)=>[box(x-.06,y-.06,z,x+.06,y+.06,z+.5,PAL.ink),solid(gold?'octa':'ball',gold?.2:.15,gold?PAL.blossom:PAL.seed,z+.62)].map((s,i)=>i?move(s,x,y):s),e=gold?.26:.14;
+  S.push(...post(x0+e,y0+e));
+  const inner=(t.ordered?[...t]:sortSolids(t)).map(s=>move(s,0,0,z));
+  return Object.assign([...S,...inner,...post(x1-e,y0+e),...post(x0+e,y1-e),...post(x1-e,y1-e)],{ordered:true,op:t.op});
+}
 /* ---- wonders ---- */
 export const stepwell=(R=2,k=5)=>{const S=[],w=(R-.45)/k,C=[PAL.blossom,PAL.sand,PAL.gate,PAL.sand,PAL.blossom,PAL.gate];for(let i=0;i<k;i++){const a=R-i*w,b=a-w,z=.95-i*.17;
   S.push(box(-a,-a,0,a,-b,z,C[i]),box(-a,-b,0,-b,b,z,C[i]),box(b,-b,0,a,b,z,C[i]),box(-a,b,0,a,a,z,C[i]))}S.push(box(-.45,-.45,0,.45,.45,.1,PAL.water));return S};
@@ -149,7 +182,7 @@ export const garden=()=>Object.assign([prism(10,1.5,1.5,0,.3,PAL.white),...move(
 export const planetarium=()=>{const k=28,R=(a,b)=>{const S=[];for(let i=0;i<k;i++){const t=(i+.5)/k*2*Math.PI,f=Math.cos(t)+Math.sin(t)>0;if(f!==b)continue;const q=[i,i+1].map(j=>j/k*2*Math.PI),T=(r,g,z)=>[r*Math.cos(g),r*Math.sin(g),2+.28*r*Math.sin(g-.6)+z];
   S.push(hull(q.flatMap(g=>[T(1.35,g,0),T(1.8,g,0),T(1.35,g,.07),T(1.8,g,.07)]),PAL.seed,{even:true}))}return S};
   return Object.assign([prism(8,1.3,1.1,0,.35,PAL.stone),prism(8,.6,.35,.35,1.1,PAL.white),...R(0,false),solid('ball',1.02,PAL.cobalt,2),...R(0,true)],{ordered:true})};
-export const BUILDINGS={granary,aqueduct,orchard,lighthouse,observatory,weatherTower},WONDERS={library,garden,stepwell,planetarium};
+export const BUILDINGS={granary,aqueduct,orchard,lighthouse,observatory,weatherTower,workshop,clockTower,pyramid,signalHouse},WONDERS={library,garden,stepwell,planetarium};
 
 /* ---- output helpers ---- */
 export const toSVG=(polys,U=26,ox=0,oy=0)=>polys.map(({pts,fill,alpha})=>{const f=alpha<1?` fill-opacity="${alpha}"`:` stroke="${fill}" stroke-width=".6" stroke-linejoin="round"`;

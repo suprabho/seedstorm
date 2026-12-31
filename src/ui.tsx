@@ -14,6 +14,6 @@ export function Sheet({ title, close, children }: { title: string; close: () => 
     </div>
   )
 }
-export const Dots = ({ of, on }: { of: number; on: number }) => (
-  <span className="flex gap-1.5" role="img" aria-label={`${on} of ${of} answered`}>{Array.from({ length: of }, (_, i) => <span key={i} className={`size-3 rotate-45 rounded-[3px] ${i < on ? 'gold' : 'bg-white/28'}`} />)}</span>
+export const Dots = ({ of, on, label = `${on} of ${of} answered` }: { of: number; on: number; label?: string }) => (
+  <span className="flex gap-1.5" role="img" aria-label={label}>{Array.from({ length: of }, (_, i) => <span key={i} className={`size-3 rotate-45 rounded-[3px] ${i < on ? 'gold' : 'bg-white/28'}`} />)}</span>
 )

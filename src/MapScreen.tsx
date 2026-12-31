@@ -7,13 +7,13 @@ import { STONES } from './kit/iso-stones.js'
 import { MAP, OPENED_BY, REGIONS, REGION_SPOTS, SPOTS, TILE, ground, isOpen, type Spot } from './map'
 import { DPR, building, drawBuilding, made, washed } from './Plot'
 import { PLOTS, aimOf, nextMove, status } from './path'
-import { freeLand, isBuilt, type PlotId, type Save } from './save'
+import { freeLand, isBuilt, isRising, levelOf, type PlotId, type Save } from './save'
 import { StepsMenu } from './Steps'
 import { Detail, REGION_NAMES, isDim, nameOf, partOf } from './TownScreen'
 import { BUILDINGS, WONDERS } from './town'
 import { Big, Plain, Sheet, fmt } from './ui'
 
-const SHORT: Partial<Record<PlotId, string>> = { library: 'Library', garden: 'Garden' } // the full names don't fit beside a lock
+const SHORT: Partial<Record<PlotId, string>> = { library: 'Library', garden: 'Garden', clockTower: 'Clock', signalHouse: 'Signals' } // the full names don't fit beside a lock
 const BARE = '#D9D5E3'
 const LAND: Record<Region, { ground: string; rocks: (keyof typeof STONES)[]; about: string }> = {
   coast: { ground: '#FFE3A6', rocks: ['marble', 'basalt'], about: 'The first road, along the sea.' },
@@ -29,6 +29,7 @@ const WAYS: [Spot, Spot, (s: Save) => boolean][] = [
   [{ x: 262, y: 302 }, { x: 306, y: 272 }, s => isBuilt(s, 'planetarium')],
   [{ x: 132, y: 396 }, { x: 88, y: 410 }, s => isBuilt(s, 'library')],
   [{ x: 258, y: 396 }, { x: 302, y: 410 }, s => isBuilt(s, 'garden')],
+  [{ x: 195, y: 500 }, { x: 195, y: 570 }, s => BUILDINGS.slice(6).some(b => isBuilt(s, b.id))],
 ]
 
 function paintMap(k: CanvasRenderingContext2D, save: Save, dpr: number) {
@@ -50,11 +51,11 @@ function paintMap(k: CanvasRenderingContext2D, save: Save, dpr: number) {
 
   const draws: [number, () => void][] = []
   for (const { id } of PLOTS) {
-    const { x, y } = SPOTS[id], part = partOf(save, id), done = part >= 1
+    const { x, y } = SPOTS[id], part = partOf(save, id), done = part >= 1, level = Math.max(1, levelOf(save, id))
     draws.push([y, () => {
       pool(k, x, y + 1, 25, PAL.shadow, 0.3)
-      if (!isDim(save, id)) return drawBuilding(k, id, part, 12.5, dpr, x, y)
-      const g = glassSprite(building(id), { U: 12.5, dpr }); k.drawImage(washed(g.canvas, 'rgba(43,38,74,.55)'), x + g.x, y + g.y, g.w, g.h)
+      if (!isDim(save, id)) return drawBuilding(k, id, part, 12.5, dpr, x, y, level)
+      const g = glassSprite(building(id, level), { U: 12.5, dpr }); k.drawImage(washed(g.canvas, 'rgba(43,38,74,.55)'), x + g.x, y + g.y, g.w, g.h)
     }])
     if (done) {
       draws.push([y - 6, () => put('map-tree', () => tree(0.34), 13, x - 36, y - 6)], [y + 4, () => put('map-cone', () => cone(1.2), 12, x + 37, y + 2)])
@@ -69,9 +70,9 @@ function paintMap(k: CanvasRenderingContext2D, save: Save, dpr: number) {
   draws.sort((p, q) => p[0] - q[0]).forEach(d => d[1]())
 }
 
-type Props = { save: Save; ready: boolean; close: () => void; run: (r: Region) => void; practise: (id: string, at?: Region) => void; study: (id: PlotId) => void }
+type Props = { save: Save; ready: boolean; close: () => void; run: (r: Region) => void; practise: (id: string, at?: Region) => void; study: (id: PlotId) => void; raise: (id: PlotId) => void }
 /** Everything in one place: the town, the Wonders, the regions, and what is still locked. */
-export function WorldMap({ save, ready, close, run, practise, study }: Props) {
+export function WorldMap({ save, ready, close, run, practise, study, raise }: Props) {
   const back = useRef<HTMLCanvasElement>(null), world = useRef<HTMLCanvasElement>(null), frame = useRef<HTMLDivElement>(null)
   const [scale, setScale] = useState(1)
   const [open, setOpen] = useState<PlotId | null>(null), [road, setRoad] = useState<Region | null>(null)
@@ -107,7 +108,7 @@ export function WorldMap({ save, ready, close, run, practise, study }: Props) {
           })}
           {PLOTS.map(({ id }) => {
             const { x, y } = SPOTS[id], built = isBuilt(save, id), begun = save.claimed.includes(id), can = !built && (begun || (aim?.id === id && aim.ready)), dim = isDim(save, id)
-            const state = built ? (dim ? 'needs relighting' : 'built') : begun ? 'being built' : can ? 'ready to build' : 'locked'
+            const state = built ? `level ${levelOf(save, id)}${isRising(save, id) ? ', being raised' : dim ? ', needs relighting' : ''}` : begun ? 'being built' : can ? 'ready to build' : 'locked'
             return (
               <button key={id} onClick={() => setOpen(id)} aria-label={`${nameOf(id)}, ${state}`} className="absolute flex cursor-pointer flex-col items-center justify-end rounded-2xl" style={{ left: x - 44, top: y - 46, width: 88, height: 81 }}>
                 <span className={`${label} ${can ? 'gold text-ink' : 'bg-ink/60'}`}>
@@ -128,7 +129,7 @@ export function WorldMap({ save, ready, close, run, practise, study }: Props) {
           : move.kind === 'practise' ? <Plain className="bg-white/12" disabled={!ready} onClick={() => practise(move.step.id)}>Practise: {move.step.name}</Plain>
           : <Plain className="bg-white/12" onClick={() => setOpen(aim.id)}>{aim.begun ? `Keep building the ${aim.name}` : aim.ready ? `Build the ${aim.name}` : status(save, fmt)}</Plain>}
       </footer>
-      {open && <Detail id={open} save={save} close={() => setOpen(null)} study={() => { const id = open; setOpen(null); study(id) }} />}
+      {open && <Detail id={open} save={save} close={() => setOpen(null)} study={() => { const id = open; setOpen(null); study(id) }} raise={() => { const id = open; setOpen(null); raise(id) }} />}
       {road && <RegionSheet region={road} save={save} ready={ready} close={() => setRoad(null)} run={() => run(road)} practise={id => practise(id, road)} build={id => { setRoad(null); setOpen(id) }} see={id => { setRoad(null); setOpen(id) }} />}
     </div>
   )

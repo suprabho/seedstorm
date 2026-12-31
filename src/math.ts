@@ -41,6 +41,8 @@ export type Barrier =
   | { kind: 'pyrite'; side: number }
   | { kind: 'obsidian'; cost: number }
   | { kind: 'ice'; times: number; power: number }
+  | { kind: 'halite'; side: number }
+  | { kind: 'amber'; divisor: number; times: number }
 export type CurveKind = 'line' | 'parabola' | 'sine'
 export type Curve = { kind: CurveKind | 'arc'; a: number; b: number; c: number }
 export type Field = { answer: Curve; stones: { x: number; y: number; target: boolean }[]; total: number }
@@ -64,6 +66,8 @@ export const barrierCost = (b: Barrier, n: number): number => {
     case 'pyrite': return b.side ** 2
     case 'obsidian': return isPrime(n) ? 0 : b.cost
     case 'ice': return b.times * b.power
+    case 'halite': return b.side ** 3
+    case 'amber': return b.times * remainder(n, b.divisor)
   }
 }
 export const barrierLabel = (b: Barrier): [string, string] => {
@@ -75,6 +79,8 @@ export const barrierLabel = (b: Barrier): [string, string] => {
     case 'pyrite': return [`${b.side}²`, '']
     case 'obsidian': return ['prime free', `or ${fmt(b.cost)}`]
     case 'ice': return [`${b.times} log₂ ${2 ** b.power}`, '']
+    case 'halite': return [`${b.side}³`, '']
+    case 'amber': return [`n mod ${b.divisor}`, `times ${fmt(b.times)}`]
   }
 }
 /** The sum shown after breaking through. */
@@ -82,10 +88,13 @@ export const barrierSum = (b: Barrier, n: number) => {
   const cost = barrierCost(b, n), left = equals(n - cost)
   if (cost === 0 && b.kind === 'obsidian') return `${fmt(n)} is prime: free`
   if (cost === 0 && b.kind === 'geode') return `${fmt(n)} ÷ ${b.divisor} is whole: free`
+  if (b.kind === 'amber') return cost === 0 ? `${fmt(n)} mod ${b.divisor} = 0: free` : `${fmt(n)} − ${fmt(b.times)} × ${fmt(tidy(remainder(n, b.divisor)))} ${left}`
   if (b.kind === 'sandstone') return `${fmt(n)} × ${(1 - b.percent / 100).toFixed(2).replace(/0$/, '')}${['', '', '²', '³'][b.hits]} ${left}`
   if (b.kind === 'marble') return `${fmt(n)} − ${b.top}/${b.bottom} of ${inner(n)} ${left}`
-  return `${fmt(n)} − ${b.kind === 'ice' ? `${b.times} × ${b.power}` : b.kind === 'pyrite' ? `${b.side}²` : fmt(cost)} ${left}`
+  return `${fmt(n)} − ${b.kind === 'ice' ? `${b.times} × ${b.power}` : b.kind === 'pyrite' ? `${b.side}²` : b.kind === 'halite' ? `${b.side}³` : fmt(cost)} ${left}`
 }
+/** What is left over when n is divided by d. It runs from 0 up to d, below zero too, like the hours on a clock. */
+export const remainder = (n: number, d: number) => n - d * Math.floor(n / d)
 /** What a gate really gives. √ and log have no real answer for some counts, and then the count stays as it was. */
 const through = (g: Gate, n: number) => { const x = g.f(n); return Number.isFinite(x) ? x : n }
 /** Puts the count into a gate's label: "2(n + 5)" with −3 becomes "2(−3 + 5)", and "20 − n" becomes "20 − (−3)". */
@@ -218,13 +227,23 @@ const makeGate = (r: Rng, kind: string, n: number): Gate => {
       for (let m = 4; m <= 20; m++) for (let k = 2; k <= Math.min(5, m >> 1); k++) { const v = choose(m, k); if (Math.abs(v - want) < Math.abs(best[2] - want)) best = [m, k, v] }
       const [m, k, v] = best; return { kind, label: `n + C(${m},${k})`, work: `n + ${fmt(v)}`, f: x => x + v }
     }
+    case 'sum': {
+      // 1 + 2 + … + k is k(k + 1)/2. Past 20, k goes up in tens so the sum can still be done in your head.
+      const k0 = Math.max(3, Math.round(Math.sqrt(2 * n * (g - 1)))), k = k0 > 20 ? Math.round(k0 / 10) * 10 : k0, v = (k * (k + 1)) / 2
+      return { kind, label: `n + (1+2+…+${k})`, work: `n + ${fmt(v)}`, f: x => x + v }
+    }
+    case 'binary': {
+      // Only the first four digits can be ones, which keeps long numbers readable.
+      const want = Math.max(4, n * (g - 1)), by = 2 ** Math.max(0, Math.floor(Math.log2(want)) - 3), v = Math.round(want / by) * by
+      return { kind, label: `n + ${v.toString(2)}₂`, work: `n + ${fmt(v)}`, f: x => x + v }
+    }
     default: { const k = nice((g * n) / Math.log2(n)); return { kind, label: `${fmt(k)} log₂ n`, f: x => k * Math.log2(x) } }
   }
 }
 const TIERS = [
-  ['add', 'times', 'timesAdd', 'addTimes', 'less', 'percent', 'half'],
-  ['add', 'times', 'percent', 'timesAdd', 'addTimes', 'half', 'choose', 'less'],
-  ['timesAdd', 'addTimes', 'square', 'root', 'percent', 'from', 'power', 'slope', 'choose', 'less'],
+  ['add', 'times', 'timesAdd', 'addTimes', 'less', 'percent', 'half', 'binary'],
+  ['add', 'times', 'percent', 'timesAdd', 'addTimes', 'half', 'choose', 'less', 'sum', 'binary'],
+  ['timesAdd', 'addTimes', 'square', 'root', 'percent', 'from', 'power', 'slope', 'choose', 'less', 'sum'],
   ['square', 'root', 'from', 'log', 'addTimes', 'half', 'integral', 'slope', 'power'],
 ]
 /** What the road can use. Buildings in the town add to it. */
@@ -263,6 +282,8 @@ export const makeStone = (r: Rng, kind: Barrier['kind'], n: number, reach: numbe
     case 'pyrite': return { kind, side: Math.max(2, Math.round(Math.sqrt(n * between(r, 0.18, 0.4)))) }
     case 'obsidian': return { kind, cost: amount(r, n * between(r, 0.3, 0.5)) }
     case 'ice': { const power = pick(r, [4, 5, 6, 7, 8, 9, 10]); return { kind, power, times: Math.max(1, Math.round((n * between(r, 0.15, 0.4)) / power)) } }
+    case 'halite': return { kind, side: Math.max(2, Math.round(Math.cbrt(n * between(r, 0.18, 0.4)))) }
+    case 'amber': { const divisor = pick(r, divisors(reach)); return { kind, divisor, times: nice((n * between(r, 0.4, 0.7)) / (divisor - 1)) } }
   }
 }
 const makeWall = (r: Rng, kit: Kit, n: number, reach: number[]): [Barrier, Barrier, Barrier] => {
