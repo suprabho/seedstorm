@@ -57,7 +57,7 @@ export function Lesson({ road }: { road: Road }) {
         <ol className="mt-3 space-y-1 text-lg" aria-label="What is on this road">
           {road.stages.map((s, i) => (
             <li key={i} className="flex items-center gap-2 rounded-xl bg-white/14 px-3 py-1"><b>{i + 1}</b>
-              <span className="flex flex-1 justify-around gap-2 text-center">{s.type !== 'curve' && s.options.map((o, k) => <span key={k}>{'label' in o ? <MathText>{o.label}</MathText> : barrierLabel(o).filter(Boolean).join(' ')}</span>)}</span>
+              <span className="flex flex-1 items-center justify-around gap-2 text-center">{s.type !== 'curve' && s.options.map((o, k) => <span key={k}>{'label' in o ? <MathText>{o.label}</MathText> : barrierLabel(o).filter(Boolean).join(' ')}</span>)}</span>
             </li>
           ))}
         </ol>

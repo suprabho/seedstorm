@@ -4,7 +4,7 @@ import { STONE, STONES, polyhedron, ringedMentor, stoneHeight, swarmKind, type R
 import { glassSprite, pool, sea } from './kit/iso-glass.js'
 import { PAL, chunk, cone, flower, gate, iceWall, tile, tree, type Thing } from './kit/iso-kit.js'
 import { CURVES, EDGE, FIELD_LENGTH, apply, barrierLabel, barrierSum, endOf, fmt, gateSum, halfWidth, launchFrom, makeField, reachOf, rng, share, startAt, stepLabel, touches, wave, type Barrier, type Curve, type Field, type Road, type Stage, type Step } from './math'
-import { FONTS, cssFont, drawIntegral, setIntegral } from './integral'
+import { FONTS, cssFont, drawLine, drawMath, setMath } from './notation'
 import { judge, type Verdict } from './practice'
 import { Monolith, bakeMonolith } from './monolith'
 import { sfx } from './sound'
@@ -90,7 +90,7 @@ export class Game {
     await this.app.init({ resizeTo: host, background: PAL.sea, antialias: true, resolution: Math.min(devicePixelRatio || 1, 2), autoDensity: true, preference: 'webgl' })
     host.appendChild(this.app.canvas)
     this.app.canvas.style.touchAction = 'none'
-    await Promise.race([Promise.all([document.fonts.load('700 40px Jost'), ...(Object.keys(FONTS) as (keyof typeof FONTS)[]).map(f => document.fonts.load(cssFont(f, 40), '∫0x'))]), new Promise(r => setTimeout(r, 2500))]).catch(() => {})
+    await Promise.race([Promise.all([document.fonts.load('700 40px Jost', 'n√₂'), ...(Object.keys(FONTS) as (keyof typeof FONTS)[]).map(f => document.fonts.load(cssFont(f, 40), '∫∑0x'))]), new Promise(r => setTimeout(r, 2500))]).catch(() => {})
     this.bakeAll()
     this.band.filters = [new AlphaFilter({ alpha: 0.5 })]
     this.world.addChild(this.ground, this.band, this.line, this.things, this.over)
@@ -179,19 +179,19 @@ export class Game {
     s.anchor.set(x.ax, x.ay); s.position.set(u, -v - z)
     return s
   }
+  // Some phones measure text a little narrower than they draw it. The padding keeps the last letter from being cut off.
   private label(text: string, size: number, color: string = PAL.ink, max = 999) {
-    const t = new Text({ text, resolution: 3, style: { fontFamily: 'Jost, Century Gothic, sans-serif', fontWeight: '700', fontSize: size, fill: color, align: 'center', lineHeight: size * 1.05 } })
+    const t = new Text({ text, resolution: 3, style: { fontFamily: 'Jost, Century Gothic, sans-serif', fontWeight: '700', fontSize: size, fill: color, align: 'center', lineHeight: size * 1.05, padding: size / 2 } })
     t.anchor.set(0.5)
     if (t.width > max) t.scale.set(max / t.width)
     return t
   }
 
-  /** An integral in textbook notation, as large as a gate's banner allows. */
-  private integral(label: string) {
-    const s = setIntegral(label)
-    if (!s) return
-    const size = Math.min(24, 112 / s.width), sharp = 4
-    const texture = new Texture({ source: new CanvasSource({ resource: drawIntegral(s, size * sharp, PAL.white), resolution: sharp, autoGenerateMipmaps: true, scaleMode: 'linear' }) }), t = new Sprite(texture)
+  /** What a gate does, as large as its banner allows. Integrals and sums are in textbook notation. */
+  private gateLabel(label: string) {
+    const s = setMath(label), sharp = 4
+    const cv = s ? drawMath(s, Math.min(24, 112 / s.width, 58 / (s.bottom - s.top)) * sharp, PAL.white) : drawLine(label, 25 * sharp, 106 * sharp, PAL.white)
+    const texture = new Texture({ source: new CanvasSource({ resource: cv, resolution: sharp, autoGenerateMipmaps: true, scaleMode: 'linear' }) }), t = new Sprite(texture)
     t.anchor.set(0.5); t.once('destroyed', () => texture.destroy(true))
     return t
   }
@@ -340,7 +340,7 @@ export class Game {
     s.options.forEach((g, c) => {
       const box = new Container(), u = c ? 78 : -78
       const p = this.sprite('gate', 0, 0)
-      const t = this.integral(g.label) ?? this.label(g.label, 25, PAL.white, 112); t.y = -2.27 * 1.2247 * U
+      const t = this.gateLabel(g.label); t.y = -2.27 * 1.2247 * U
       box.addChild(p, t); box.position.set(u, -v)
       this.put({ u, v, r: 0, s: box, kind: 'gate', size: 0, stage: i, choice: c })
     })

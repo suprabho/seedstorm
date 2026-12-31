@@ -1,3 +1,4 @@
+import { setMath } from '../src/notation'
 import { describe, expect, it } from 'vitest'
 import { apply, barrierCost, barrierLabel, barrierSum, gateSum, makePair, rng } from '../src/math'
 import { nextMove, stretchOf } from '../src/path'
@@ -42,7 +43,7 @@ describe('the new stones and gates', () => {
     const r = rng(8)
     for (const kind of ['sum', 'binary']) for (const n of [8, 20, 75, 400, 3000]) for (let i = 0; i < 40; i++) {
       const g = makePair(r, { gates: [kind, 'times'], stones: [], curves: [] }, 1, n, n).find(q => q.kind === kind)!, by = apply({ type: 'gate', options: [g, g] }, 0, n) - n
-      const m = g.label.match(/(\d+)(?:\)|₂)$/)!; expect(by).toBe(kind === 'sum' ? (+m[1] * (+m[1] + 1)) / 2 : parseInt(m[1], 2)); expect(gateSum(g, n)).toContain('=')
+      const k = +(setMath(g.label)?.spoken.match(/\d+$/)?.[0] ?? 0); expect(by).toBe(kind === 'sum' ? (k * (k + 1)) / 2 : parseInt(g.label.match(/(\d+)₂$/)![1], 2)); expect(gateSum(g, n)).toContain('=')
     }
   })
 })

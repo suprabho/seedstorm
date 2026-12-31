@@ -1,8 +1,8 @@
-import { FONTS, INTEGRAL, SIGN_WEIGHT, setIntegral } from './integral'
+import { FONTS, NOTATION, SIGN_WEIGHT, setMath } from './notation'
 
-/** Text in which any integral is drawn in textbook notation. */
+/** Text in which any integral or sum is drawn in textbook notation. */
 export function MathText({ children }: { children: string }) {
-  const m = INTEGRAL.exec(children), s = m && setIntegral(m[0])
+  const m = NOTATION.exec(children), s = m && setMath(m[0])
   if (!m || !s) return children
   const h = s.bottom - s.top
   return (
