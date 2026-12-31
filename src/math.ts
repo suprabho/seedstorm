@@ -230,7 +230,7 @@ const makeGate = (r: Rng, kind: string, n: number): Gate => {
     case 'sum': {
       // 1 + 2 + … + k is k(k + 1)/2. Past 20, k goes up in tens so the sum can still be done in your head.
       const k0 = Math.max(3, Math.round(Math.sqrt(2 * n * (g - 1)))), k = k0 > 20 ? Math.round(k0 / 10) * 10 : k0, v = (k * (k + 1)) / 2
-      return { kind, label: `n + (1+2+…+${k})`, work: `n + ${fmt(v)}`, f: x => x + v }
+      return { kind, label: `n + (1+…+${k})`, work: `n + ${fmt(v)}`, f: x => x + v }
     }
     case 'binary': {
       // Only the first four digits can be ones, which keeps long numbers readable.

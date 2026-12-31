@@ -1,6 +1,7 @@
 import { ArrowRight, Backspace, Check, House, X } from '@phosphor-icons/react'
 import { useEffect, useMemo, useState } from 'react'
 import { CURVES, FIELD_LENGTH, rng, wave, type Curve, type Slider } from './math'
+import { notLately, remember } from './deck'
 import { Plot } from './Plot'
 import { answerText, ask, isRight, type Answer, type Question } from './questions'
 import { FACTS_NEEDED, NEED, PER_LEVEL, isBuilt, isRising, levelOf, type PlotId, type Save } from './save'
@@ -13,22 +14,24 @@ import { Big, Dots, Plain, Round } from './ui'
 import { FACTS, sourceOf } from './wonders'
 
 const isWonder = (id: PlotId): id is WonderId => WONDERS.some(w => w.id === id)
-type Item = { q: Question; key: number; template: number; fact?: number; source?: string }
+type Item = { q: Question; key: string; fact?: number; source?: string }
 type Props = { id: PlotId; save: Save; update: (f: (s: Save) => Save) => void; leave: () => void; move: Move; run: () => void; raised: (id: PlotId) => void } // `run` goes on to `move`, which is what the path has next
 
 export function Quiz({ id, save, update, leave, move, run, raised }: Props) {
   const [from] = useState(() => levelOf(save, id)), [rising] = useState(() => isRising(save, id)), [practice] = useState(() => isBuilt(save, id) && !isRising(save, id)), wonder = isWonder(id)
   const [count, setCount] = useState(0) // right answers this visit
-  const draw = (last?: Item): Item => {
+  const draw = (): Item => {
     const seed = 1 + Math.floor(Math.random() * 1e9)
-    if (!isWonder(id)) { const { q, template } = ask(id, rising ? from + 1 : save.skills[id]?.level ?? 1, seed, last?.template); return { q, template, key: seed } }
-    const left = FACTS[id].map((_, i) => i).filter(i => rising ? i !== last?.fact : !save.facts[id]?.includes(i)), i = rising ? left[seed % left.length] : left.find(j => j > (last?.fact ?? -1)) ?? left[0] ?? 0, f = FACTS[id][i]
-    const r = rng(seed), options = f.options.map(o => [r(), o] as const).sort((a, b) => a[0] - b[0]).map(o => o[1])
-    return { q: { kind: 'choice', ask: f.ask, options, answer: options.indexOf(f.options[0]), why: f.why }, template: i, fact: i, source: sourceOf(f), key: seed }
+    if (!isWonder(id)) return ask(id, rising ? from + 1 : save.skills[id]?.level ?? 1, seed, save.seen[id])
+    // Until a Wonder stands, only facts not yet answered count. After that any may come, and the ones just learned wait longest.
+    const r = rng(seed), done = save.facts[id] ?? [], seen = (save.seen[id] ?? []).map(Number), all = FACTS[id].map((_, i) => i)
+    const i = notLately(r, all.length, [...done.filter(j => !seen.includes(j)), ...seen], from ? all : all.filter(j => !done.includes(j))), f = FACTS[id][i]
+    const options = f.options.map(o => [r(), o] as const).sort((a, b) => a[0] - b[0]).map(o => o[1])
+    return { q: { kind: 'choice', ask: f.ask, options, answer: options.indexOf(f.options[0]), why: f.why }, fact: i, source: sourceOf(f), key: String(i) }
   }
   const [item, setItem] = useState<Item>(() => draw())
   const [given, setGiven] = useState<{ a: Answer; ok: boolean } | null>(null)
-  const { q } = item, level = levelOf(save, id), finished = !practice && level > from, need = rising ? NEED : wonder ? FACTS_NEEDED : practice ? 2 : NEED
+  const { q } = item, level = levelOf(save, id), finished = !practice && level > from, need = practice ? 2 : rising || !wonder ? NEED : FACTS_NEEDED
   const on = practice ? Math.min(2, count) : rising ? (save.grown[id] ?? 0) - NEED * (from - 1) : wonder ? save.facts[id]?.length ?? 0 : save.right[id as BuildingId] ?? 0
 
   const submit = (a: Answer) => {
@@ -36,10 +39,10 @@ export function Quiz({ id, save, update, leave, move, run, raised }: Props) {
     const ok = isRight(q, a)
     setGiven({ a, ok }); sfx.gate(ok); if (ok) setCount(count + 1)
     update(s => {
-      const out = { ...s }
+      const out = { ...s, seen: { ...s.seen, [id]: remember(s.seen[id], item.key) } }
       if (rising && ok && isRising(s, id)) out.grown = { ...s.grown, [id]: (s.grown[id] ?? 0) + 1 }
       if (isWonder(id)) {
-        if (ok && !rising) out.facts = { ...s.facts, [id]: [...new Set([...(s.facts[id] ?? []), item.fact!])] }
+        if (ok) out.facts = { ...s.facts, [id]: [...new Set([...(s.facts[id] ?? []), item.fact!])] }
         if ((out.facts[id]?.length ?? 0) >= FACTS_NEEDED && !isBuilt(s, id)) out.raised = { ...s.raised, [id]: s.runs }
       } else {
         const k = s.skills[id] ?? { level: 1, streak: 0, last: 0 }, up = ok && k.streak >= 1 && k.level < 3
@@ -54,7 +57,7 @@ export function Quiz({ id, save, update, leave, move, run, raised }: Props) {
       return out
     })
   }
-  const next = () => { setItem(draw(item)); setGiven(null) }
+  const next = () => { setItem(draw()); setGiven(null) }
   useEffect(() => { if (finished) { raised(id); const t = setTimeout(() => sfx.finale(), 250); return () => clearTimeout(t) } }, [finished])
 
   if (finished && given === null) return <Raised id={id} level={level} leave={leave} move={move} run={run} />

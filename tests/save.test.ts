@@ -19,3 +19,10 @@ it('keeps full levels won, and takes saves from before they were kept', () => {
   expect(clean({ ...a, felled: ['granary', 'nope', 'granary'] })!.felled).toEqual(['granary'])
   expect(merge({ ...a, felled: ['granary'] }, { ...b, felled: ['aqueduct'] }).felled).toEqual(['granary', 'aqueduct'])
 })
+it('keeps what was asked lately, and which copy is ahead', () => {
+  const s = (...k: string[]): Save => ({ ...a, seen: { library: k } })
+  expect(merge(s('1', '2'), s('1', '2', '3')).seen.library).toEqual(['1', '2', '3']); expect(merge(s('2', '3', '1'), s('1', '2', '3')).seen.library).toEqual(['2', '3', '1'])
+  const { seen: _, ...old } = a
+  expect(clean(old)).toEqual(a); expect(clean({ ...a, seen: { library: ['3', 4, '<b>'], granary: ['1:ab9'], nope: ['1'] } })!.seen).toEqual({ library: ['3'], granary: ['1:ab9'] })
+  expect(clean({ ...a, facts: { library: [14, 400] } })!.facts.library).toEqual([14])
+})

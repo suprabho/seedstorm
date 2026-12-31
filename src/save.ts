@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { MEMORY, mergeSeen } from './deck'
 import { practiceOf } from './practice'
 import { BUILDINGS, WONDERS, type BuildingId, type WonderId } from './town'
+import { FACTS } from './wonders'
 
 export type PlotId = BuildingId | WonderId
 export type Skill = { level: number; streak: number; last: number }
@@ -9,9 +11,10 @@ export type Save = {
   land: number; runs: number; wins: number
   claimed: PlotId[]
   right: Partial<Record<BuildingId, number>> // questions answered towards a building, up to 3
-  facts: Partial<Record<WonderId, number[]>> // which of a Wonder's questions are done
+  facts: Partial<Record<WonderId, number[]>> // which of a Wonder's questions have been answered right
   raised: Partial<Record<PlotId, number>> // the number of runs made when it was finished
   skills: Partial<Record<BuildingId, Skill>>
+  seen: Partial<Record<PlotId, string[]>> // questions asked lately, oldest first, so that they don't come back soon
   practised: string[] // practice steps done, by id
   paid: Partial<Record<PlotId, number>> // the highest level land has been spent on, 2 or 3
   grown: Partial<Record<PlotId, number>> // questions answered towards levels above the first, 3 for each
@@ -19,7 +22,7 @@ export type Save = {
   mute: boolean
 }
 export const NEED = 3, FACTS_NEEDED = 6, TOP = 3
-export const empty = (since = 0): Save => ({ v: 1, since, land: 0, runs: 0, wins: 0, claimed: [], right: {}, facts: {}, raised: {}, skills: {}, practised: [], paid: {}, grown: {}, felled: [], mute: false })
+export const empty = (since = 0): Save => ({ v: 1, since, land: 0, runs: 0, wins: 0, claimed: [], right: {}, facts: {}, raised: {}, skills: {}, seen: {}, practised: [], paid: {}, grown: {}, felled: [], mute: false })
 /** Whether anything has been done in this town yet. */
 export const played = (s: Save) => s.runs > 0 || s.claimed.length > 0 || s.practised.length > 0 || s.land > 0
 const LAND = Object.fromEntries([...BUILDINGS, ...WONDERS].map(p => [p.id, p.land])) as Record<PlotId, number>
@@ -54,7 +57,7 @@ export const merge = (a: Save, b: Save): Save => {
   return {
     v: 1, since: a.since, land: Math.max(a.land, b.land), runs: Math.max(a.runs, b.runs), wins: Math.max(a.wins, b.wins), mute: a.mute,
     claimed: [...new Set([...a.claimed, ...b.claimed])], right: both(a.right, b.right, Math.max), raised: both(a.raised, b.raised, Math.min),
-    facts: both(a.facts, b.facts, (p, q) => [...new Set([...p, ...q])].sort()), skills: both(a.skills, b.skills, (p, q) => (p.last >= q.last ? p : q)),
+    facts: both(a.facts, b.facts, (p, q) => [...new Set([...p, ...q])].sort((x, y) => x - y)), skills: both(a.skills, b.skills, (p, q) => (p.last >= q.last ? p : q)), seen: both(a.seen, b.seen, mergeSeen),
     paid: both(a.paid, b.paid, Math.max), grown: both(a.grown, b.grown, Math.max),
     practised: [...new Set([...a.practised, ...b.practised])], felled: [...new Set([...a.felled, ...b.felled])],
   }
@@ -71,7 +74,8 @@ export const clean = (x: unknown): Save | null => {
     if (o.right?.[id]) out.right[id] = n(o.right[id], NEED)
     const k = o.skills?.[id]; if (k) out.skills[id] = { level: Math.max(1, n(k.level, 3)), streak: n(k.streak, 9), last: n(k.last, 1e14) }
   }
-  for (const { id } of WONDERS) { const f = o.facts?.[id]; if (Array.isArray(f)) out.facts[id] = [...new Set(f.filter(i => Number.isInteger(i) && i >= 0 && i < FACTS_NEEDED))] }
+  for (const { id } of WONDERS) { const f = o.facts?.[id]; if (Array.isArray(f)) out.facts[id] = [...new Set(f.filter(i => Number.isInteger(i) && i >= 0 && i < FACTS[id].length))] }
+  for (const id of Object.keys(LAND) as PlotId[]) { const k = o.seen?.[id]; if (Array.isArray(k)) out.seen[id] = k.filter(q => typeof q === 'string' && /^\d{1,3}(:[a-z\d]{1,8})?$/.test(q)).slice(-MEMORY) }
   for (const id of Object.keys(LAND) as PlotId[]) if (o.raised?.[id] !== undefined && out.claimed.includes(id)) out.raised[id] = n(o.raised[id])
   for (const id of Object.keys(out.raised) as PlotId[]) {
     const paid = n(o.paid?.[id], TOP), grown = n(o.grown?.[id], NEED * (paid - 1))
