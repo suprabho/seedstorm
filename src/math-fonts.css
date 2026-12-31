@@ -1,0 +1,4 @@
+/* The letters and the tall sign of integrals, from KaTeX (MIT licence). Kept with the game so they work offline. */
+@font-face { font-family: 'Seedstorm Integral'; font-style: normal; font-weight: 400; font-display: swap; src: url('katex/dist/fonts/KaTeX_Size2-Regular.woff2') format('woff2'); }
+@font-face { font-family: 'Seedstorm Math'; font-style: normal; font-weight: 700; font-display: swap; src: url('katex/dist/fonts/KaTeX_Main-Bold.woff2') format('woff2'); }
+@font-face { font-family: 'Seedstorm Math'; font-style: italic; font-weight: 700; font-display: swap; src: url('katex/dist/fonts/KaTeX_Main-BoldItalic.woff2') format('woff2'); }
