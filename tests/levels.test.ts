@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { apply, barrierCost, barrierSum, gateSum, makePair, rng } from '../src/math'
+import { apply, barrierCost, barrierLabel, barrierSum, gateSum, makePair, rng } from '../src/math'
 import { nextMove, stretchOf } from '../src/path'
 import { NEED, clean, empty, freeLand, fromBackup, isRising, landBonus, landFrom, levelCost, levelOf, merge, payLevel, toBackup, type Save } from '../src/save'
 
@@ -45,4 +45,13 @@ describe('the new stones and gates', () => {
       const m = g.label.match(/(\d+)(?:\)|₂)$/)!; expect(by).toBe(kind === 'sum' ? (+m[1] * (+m[1] + 1)) / 2 : parseInt(m[1], 2)); expect(gateSum(g, n)).toContain('=')
     }
   })
+})
+
+it('puts a minus in front of whatever a stone takes', () => {
+  const labels = ([
+    { kind: 'basalt', cost: 1060 }, { kind: 'sandstone', percent: 10, hits: 3 }, { kind: 'marble', top: 1, bottom: 5 },
+    { kind: 'geode', divisor: 6, cost: 1000 }, { kind: 'obsidian', cost: 60 }, { kind: 'pyrite', side: 7 },
+    { kind: 'ice', times: 3, power: 6 }, { kind: 'halite', side: 4 }, { kind: 'amber', divisor: 7, times: 5 },
+  ] as const).map(b => barrierLabel(b).filter(Boolean).join(' '))
+  expect(labels).toEqual(['− 1,060', '− 10% 3 times', '− 1/5 of n', '÷6 free or − 1,000', 'prime free or − 60', '− 7²', '− 3 log₂ 64', '− 4³', '− (n mod 7) times 5'])
 })

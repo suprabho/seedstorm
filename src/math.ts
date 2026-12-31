@@ -70,17 +70,18 @@ export const barrierCost = (b: Barrier, n: number): number => {
     case 'amber': return b.times * remainder(n, b.divisor)
   }
 }
+/** A stone's label says what it does to the count, so whatever it takes has a minus in front. */
 export const barrierLabel = (b: Barrier): [string, string] => {
   switch (b.kind) {
-    case 'basalt': return [fmt(b.cost), '']
+    case 'basalt': return [`− ${fmt(b.cost)}`, '']
     case 'sandstone': return [`− ${b.percent}%`, TIMES[b.hits]]
-    case 'marble': return [`${b.top}/${b.bottom} of n`, '']
-    case 'geode': return [`÷${b.divisor} free`, `or ${fmt(b.cost)}`]
-    case 'pyrite': return [`${b.side}²`, '']
-    case 'obsidian': return ['prime free', `or ${fmt(b.cost)}`]
-    case 'ice': return [`${b.times} log₂ ${2 ** b.power}`, '']
-    case 'halite': return [`${b.side}³`, '']
-    case 'amber': return [`n mod ${b.divisor}`, `times ${fmt(b.times)}`]
+    case 'marble': return [`− ${b.top}/${b.bottom} of n`, '']
+    case 'geode': return [`÷${b.divisor} free`, `or − ${fmt(b.cost)}`]
+    case 'pyrite': return [`− ${b.side}²`, '']
+    case 'obsidian': return ['prime free', `or − ${fmt(b.cost)}`]
+    case 'ice': return [`− ${b.times} log₂ ${2 ** b.power}`, '']
+    case 'halite': return [`− ${b.side}³`, '']
+    case 'amber': return [`− (n mod ${b.divisor})`, `times ${fmt(b.times)}`]
   }
 }
 /** The sum shown after breaking through. */
