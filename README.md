@@ -10,4 +10,4 @@ A one-player math game, built with Vite, React, PixiJS, Tailwind CSS and Phospho
 
 The town is saved in the browser on each device. Settings, Backup moves it to another one.
 
-Each region has five short practice steps and then its full road. The steps are listed in `src/practice.ts`; edit a region's list to change its set.
+The way to every building has five short practice steps and then a full level. The steps are listed in `src/practice.ts`; edit a building's list to change its set. `src/path.ts` decides what comes next, and every screen asks it.

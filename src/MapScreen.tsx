@@ -4,15 +4,15 @@ import type { Region } from './engine'
 import { glassSprite, pool, sea } from './kit/iso-glass.js'
 import { PAL, cone, flower, monolith, tile, tree, type Thing } from './kit/iso-kit.js'
 import { STONES } from './kit/iso-stones.js'
-import { MAP, OPENED_BY, REGIONS, REGION_SPOTS, SPOTS, TILE, ground, isOpen, nextGoal, type Spot } from './map'
+import { MAP, OPENED_BY, REGIONS, REGION_SPOTS, SPOTS, TILE, ground, isOpen, type Spot } from './map'
 import { DPR, building, drawBuilding, made, washed } from './Plot'
+import { PLOTS, aimOf, nextMove, status } from './path'
 import { freeLand, isBuilt, type PlotId, type Save } from './save'
 import { StepsMenu } from './Steps'
 import { Detail, REGION_NAMES, isDim, nameOf, partOf } from './TownScreen'
 import { BUILDINGS, WONDERS } from './town'
 import { Big, Plain, Sheet, fmt } from './ui'
 
-const PLOTS = [...BUILDINGS, ...WONDERS]
 const SHORT: Partial<Record<PlotId, string>> = { library: 'Library', garden: 'Garden' } // the full names don't fit beside a lock
 const BARE = '#D9D5E3'
 const LAND: Record<Region, { ground: string; rocks: (keyof typeof STONES)[]; about: string }> = {
@@ -69,7 +69,7 @@ function paintMap(k: CanvasRenderingContext2D, save: Save, dpr: number) {
   draws.sort((p, q) => p[0] - q[0]).forEach(d => d[1]())
 }
 
-type Props = { save: Save; ready: boolean; close: () => void; run: (r: Region) => void; practise: (id: string, at: Region) => void; study: (id: PlotId) => void }
+type Props = { save: Save; ready: boolean; close: () => void; run: (r: Region) => void; practise: (id: string, at?: Region) => void; study: (id: PlotId) => void }
 /** Everything in one place: the town, the Wonders, the regions, and what is still locked. */
 export function WorldMap({ save, ready, close, run, practise, study }: Props) {
   const back = useRef<HTMLCanvasElement>(null), world = useRef<HTMLCanvasElement>(null), frame = useRef<HTMLDivElement>(null)
@@ -84,7 +84,7 @@ export function WorldMap({ save, ready, close, run, practise, study }: Props) {
     const c = world.current!, k = c.getContext('2d')!
     c.width = MAP.w * DPR; c.height = MAP.h * DPR; k.setTransform(DPR, 0, 0, DPR, 0, 0); paintMap(k, save, DPR)
   }, [save])
-  const goal = nextGoal(save), free = freeLand(save), count = (ps: { id: PlotId }[]) => ps.filter(p => isBuilt(save, p.id)).length
+  const aim = aimOf(save), move = nextMove(save), free = freeLand(save), count = (ps: { id: PlotId }[]) => ps.filter(p => isBuilt(save, p.id)).length
   const label = 'pointer-events-none flex items-center gap-1 rounded-full px-2 text-[15px] leading-[21px] font-semibold whitespace-nowrap'
   return (
     <div className="absolute inset-0 z-10 flex flex-col overflow-hidden">
@@ -105,8 +105,8 @@ export function WorldMap({ save, ready, close, run, practise, study }: Props) {
               </button>
             )
           })}
-          {PLOTS.map(({ id, land }) => {
-            const { x, y } = SPOTS[id], built = isBuilt(save, id), begun = save.claimed.includes(id), can = !built && (begun || free >= land), dim = isDim(save, id)
+          {PLOTS.map(({ id }) => {
+            const { x, y } = SPOTS[id], built = isBuilt(save, id), begun = save.claimed.includes(id), can = !built && (begun || (aim?.id === id && aim.ready)), dim = isDim(save, id)
             const state = built ? (dim ? 'needs relighting' : 'built') : begun ? 'being built' : can ? 'ready to build' : 'locked'
             return (
               <button key={id} onClick={() => setOpen(id)} aria-label={`${nameOf(id)}, ${state}`} className="absolute flex cursor-pointer flex-col items-center justify-end rounded-2xl" style={{ left: x - 44, top: y - 46, width: 88, height: 81 }}>
@@ -124,23 +124,23 @@ export function WorldMap({ save, ready, close, run, practise, study }: Props) {
             <div key={name} className="flex flex-col-reverse items-center"><dt className="text-base leading-tight text-[#d6d2f4]">{name}</dt><dd className="flex items-center gap-1.5 text-xl leading-tight font-bold tabular-nums"><Icon weight="fill" className="text-seed" />{n}</dd></div>
           ))}
         </dl>
-        {goal
-          ? <Plain className="bg-white/12" onClick={() => setOpen(goal.id)}>{goal.state === 'begun' ? `Keep building the ${nameOf(goal.id)}` : goal.state === 'ready' ? `Build the ${nameOf(goal.id)}` : `${fmt(goal.short)} more land for the ${nameOf(goal.id)}`}</Plain>
-          : <p className="mt-2 flex min-h-12 items-center justify-center text-lg font-semibold">Everything is built.</p>}
+        {!aim ? <p className="mt-2 flex min-h-12 items-center justify-center text-lg font-semibold">Everything is built.</p>
+          : move.kind === 'practise' ? <Plain className="bg-white/12" disabled={!ready} onClick={() => practise(move.step.id)}>Practise: {move.step.name}</Plain>
+          : <Plain className="bg-white/12" onClick={() => setOpen(aim.id)}>{aim.begun ? `Keep building the ${aim.name}` : aim.ready ? `Build the ${aim.name}` : status(save, fmt)}</Plain>}
       </footer>
       {open && <Detail id={open} save={save} close={() => setOpen(null)} study={() => { const id = open; setOpen(null); study(id) }} />}
-      {road && <RegionSheet region={road} save={save} ready={ready} close={() => setRoad(null)} run={() => run(road)} practise={id => practise(id, road)} see={id => { setRoad(null); setOpen(id) }} />}
+      {road && <RegionSheet region={road} save={save} ready={ready} close={() => setRoad(null)} run={() => run(road)} practise={id => practise(id, road)} build={id => { setRoad(null); setOpen(id) }} see={id => { setRoad(null); setOpen(id) }} />}
     </div>
   )
 }
 
-function RegionSheet({ region, save, ready, close, run, practise, see }: { region: Region; save: Save; ready: boolean; close: () => void; run: () => void; practise: (id: string) => void; see: (id: PlotId) => void }) {
+function RegionSheet({ region, save, ready, close, run, practise, build, see }: { region: Region; save: Save; ready: boolean; close: () => void; run: () => void; practise: (id: string) => void; build: (id: PlotId) => void; see: (id: PlotId) => void }) {
   const by = OPENED_BY[region]
   return (
     <Sheet title={REGION_NAMES[region]} close={close}>
       <p className="mt-2 text-xl text-[#d6d2f4]">{LAND[region].about}</p>
       {isOpen(save, region)
-        ? <StepsMenu save={save} region={region} practise={practise} full={run} ready={ready} skip />
+        ? <StepsMenu save={save} practise={practise} full={run} build={build} ready={ready} skip />
         : <><p className="mt-3 text-lg leading-snug">Finish the {nameOf(by!)} to open this region.</p><Big onClick={() => see(by!)}><Sparkle weight="fill" /> See the {nameOf(by!)}</Big></>}
     </Sheet>
   )

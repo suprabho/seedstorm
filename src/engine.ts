@@ -740,10 +740,11 @@ export class Game {
     const N = this.seeds.length, siege = this.phase === 'mono' || this.mono.breathing, flying = this.phase === 'fly', aimed = flying || this.phase === 'curve'
     // To launch, the troop draws in to the width of the path it will cut.
     const spread = aimed ? (halfWidth(this.n) * Y_UNIT) / Math.sqrt(Math.max(1, N)) : Math.min(9, 96 / Math.sqrt(N || 1))
+    const clearing = this.mentor && !siege ? (aimed ? 16 : 27) : 0
     if (this.mono.breathing) this.monoT += dt // the storm keeps turning while the Monolith holds its breath
     for (const q of this.seeds) {
       // Sunflower spacing: each seed sits one golden angle on from the last.
-      const r = spread * Math.sqrt(q.k + 0.5), a = q.k * GOLDEN + this.time * 0.35
+      const r = Math.hypot(spread * Math.sqrt(q.k + 0.5), clearing), a = q.k * GOLDEN + this.time * 0.35
       let tu = this.u + Math.cos(a) * r, tv = this.v + Math.sin(a) * r * 0.62
       let tz = this.z + 5 + Math.abs(Math.sin(this.time * 7 + q.k * 1.7)) * 7
       if (siege) {
@@ -795,8 +796,9 @@ export class Game {
     this.badge.visible = this.phase === 'run' || this.phase === 'fly' || this.phase === 'idle' || this.phase === 'curve'
     this.shade!.position.set(this.u, -this.v); this.shade!.scale.set(((this.phase === 'curve' || this.phase === 'fly' ? halfWidth(this.n) * Y_UNIT : this.radius) + 12) / 46); { const off = this.phase === 'mono' || this.mono.breathing; this.shade!.alpha = off ? 0 : Math.min(1, this.shade!.alpha + 0.04) }
     if (this.mentor) {
-      this.mentor.position.set(clamp(this.u + this.radius + 34, -HALF, HALF), -this.v - 46 - this.z - Math.sin(this.time * 2.2) * 5)
-      this.mentor.zIndex = -this.v + 2; this.mentor.visible = this.phase !== 'mono' && !this.mono.breathing; this.mentor.alpha = this.undone ? 0.45 : 1
+      // The hero stands in the middle of the troop, which leaves a clearing for it, and rides with it on every curve.
+      this.mentor.position.set(this.u, -this.v - 12 - this.z - Math.sin(this.time * 2.2) * 3)
+      this.mentor.zIndex = -this.v; this.mentor.visible = this.phase !== 'mono' && !this.mono.breathing; this.mentor.alpha = this.undone ? 0.45 : 1
     }
     this.badge.text = fmt(this.n)
     this.badge.position.set(clamp(this.u, -120, 120), -this.v - this.z + (this.phase === 'curve' ? 20 : this.radius * 0.7) + 30)
