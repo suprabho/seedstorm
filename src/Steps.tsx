@@ -1,5 +1,6 @@
 import { Buildings, Check, Mountains, Path, Play } from '@phosphor-icons/react'
 import { barrierLabel, type Road } from './math'
+import { MathText } from './MathText'
 import { aimOf, nextMove, stepsTo, stretchOf, type Move } from './path'
 import { practiceOf } from './practice'
 import type { PlotId, Save } from './save'
@@ -51,12 +52,12 @@ export function Lesson({ road }: { road: Road }) {
   const p = practiceOf(road.practice!)!
   return (
     <>
-      <p className="mt-2 text-lg leading-snug">{p.hint}</p>
+      <p className="mt-2 text-lg leading-snug"><MathText>{p.hint}</MathText></p>
       {p.ahead && (
         <ol className="mt-3 space-y-1 text-lg" aria-label="What is on this road">
           {road.stages.map((s, i) => (
             <li key={i} className="flex items-center gap-2 rounded-xl bg-white/14 px-3 py-1"><b>{i + 1}</b>
-              <span className="flex flex-1 justify-around gap-2 text-center">{s.type !== 'curve' && s.options.map((o, k) => <span key={k}>{'label' in o ? o.label : barrierLabel(o).filter(Boolean).join(' ')}</span>)}</span>
+              <span className="flex flex-1 justify-around gap-2 text-center">{s.type !== 'curve' && s.options.map((o, k) => <span key={k}>{'label' in o ? <MathText>{o.label}</MathText> : barrierLabel(o).filter(Boolean).join(' ')}</span>)}</span>
             </li>
           ))}
         </ol>

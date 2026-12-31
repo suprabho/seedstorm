@@ -2,6 +2,7 @@ import { ArrowClockwise, ArrowCounterClockwise, ArrowRight, Buildings, Check, Ch
 import { useEffect, useRef, useState } from 'react'
 import { Game, type Hud, type Region, type Result } from './engine'
 import { dropRun, guardBack, keepRun, keptRun } from './leave'
+import { MathText } from './MathText'
 import { CURVES, halfWidth, launchFrom, type Barrier, type Curve, type Kit, type Road, type Step } from './math'
 import { WorldMap } from './MapScreen'
 import { Quiz, Sliders } from './Quiz'
@@ -303,7 +304,7 @@ function Route({ title, steps }: { title: string; steps: Step[] }) {
     <div>
       <h3 className="text-lg font-bold">{title}</h3>
       <ol className="mt-1 space-y-1">
-        {steps.map((s, i) => <li key={i} className="flex flex-wrap items-center gap-x-1.5"><span>{s.label}</span><ArrowRight aria-hidden className="text-[#a9a3dc]" /><b className="tabular-nums">{fmt(s.after)}</b></li>)}
+        {steps.map((s, i) => <li key={i} className="flex flex-wrap items-center gap-x-1.5"><span><MathText>{s.label}</MathText></span><ArrowRight aria-hidden className="text-[#a9a3dc]" /><b className="tabular-nums">{fmt(s.after)}</b></li>)}
       </ol>
     </div>
   )

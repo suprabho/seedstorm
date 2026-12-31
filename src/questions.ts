@@ -3,7 +3,9 @@ import { notLately } from './deck'
 import type { BuildingId } from './town'
 
 /** `why` is the worked answer. `check` tests an answer in a different way from how it was made, for the test suite. */
-type Base = { ask: string; why: string }
+type Base = { ask: string; why: string; figure?: Figure }
+/** Matrices and vectors, each a list of rows, drawn one after the other under the question. `sought` is the row of their product that is asked for. */
+export type Figure = { grids: number[][][]; sought?: number }
 export type Question =
   | (Base & { kind: 'number'; answer: number; unit?: string; check: (x: number) => boolean })
   | (Base & { kind: 'choice'; options: string[]; answer: number; value?: (option: string) => boolean })
@@ -25,7 +27,7 @@ const poly = (terms: [number, string][]) => terms.filter(([k]) => k !== 0).map((
 const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a)
 const frac = (a: number, b: number) => { const g = gcd(a, b); return b / g === 1 ? String(a / g) : `${a / g}/${b / g}` }
 const val = (s: string) => { const [a, b] = s.split('/').map(Number); return b ? a / b : a }
-const number = (ask: string, answer: number, why: string, check: (x: number) => boolean, unit?: string): Question => ({ kind: 'number', ask, answer, why, check, unit })
+const number = (ask: string, answer: number, why: string, check: (x: number) => boolean, unit?: string, figure?: Figure): Question => ({ kind: 'number', ask, answer, why, check, unit, figure })
 const choice = (r: Rng, ask: string, right: string, wrong: string[], why: string, value?: (o: string) => boolean): Question => {
   const options = mix(r, [right, ...[...new Set(wrong)].filter(w => w !== right).slice(0, 3)])
   return { kind: 'choice', ask, options, answer: options.indexOf(right), why, value }
@@ -302,11 +304,11 @@ export const QUESTIONS: Record<BuildingId, Make[]> = {
     },
     (r, l) => {
       const [a, b, c] = pick(r, [[3, 4, 5], [6, 8, 10], [5, 12, 13], [8, 15, 17]]), sx = l > 1 && r() < 0.5 ? -1 : 1
-      return number(`The wind blows as the vector (${f(a * sx)}, ${b}). How strong is it?`, c, `Its length is √(${a}² + ${b}²) = √${c * c} = ${c}.`, x => near(Math.hypot(a * sx, b), x))
+      return number(`The wind blows as this vector. How strong is it?`, c, `Its length is √(${a}² + ${b}²) = √${c * c} = ${c}.`, x => near(Math.hypot(a * sx, b), x), undefined, { grids: [[[a * sx], [b]]] })
     },
     (r, l) => {
       const [a, b, c, d] = [0, 0, 0, 0].map(() => int(r, l === 1 ? 0 : -2, 4)), x = int(r, 1, 5), y = int(r, 1, 5), top = r() < 0.5, [p, q] = top ? [a, b] : [c, d]
-      return number(`The matrix with rows (${f(a)}, ${f(b)}) and (${f(c)}, ${f(d)}) acts on (${x}, ${y}). What is the ${top ? 'first' : 'second'} number of the result?`, p * x + q * y, `Use the ${top ? 'first' : 'second'} row: ${f(p)} × ${x} + ${f(q)} × ${y} = ${f(p * x + q * y)}.`, v => [[a, b], [c, d]].map(w => w[0] * x + w[1] * y)[top ? 0 : 1] === v)
+      return number(`The matrix acts on the vector. What is the ${top ? 'first' : 'second'} number of the result?`, p * x + q * y, `Use the ${top ? 'first' : 'second'} row: ${f(p)} × ${x} + ${f(q)} × ${y} = ${f(p * x + q * y)}.`, v => [[a, b], [c, d]].map(w => w[0] * x + w[1] * y)[top ? 0 : 1] === v, undefined, { grids: [[[a, b], [c, d]], [[x], [y]]], sought: top ? 0 : 1 })
     },
     (r, l) => {
       const n = l === 1 ? 5 : 6, xs = Array.from({ length: n }, () => int(r, l === 1 ? 5 : -5, 30)), s = [...xs].sort((a, b) => a - b), y = n % 2 ? s[2] : (s[2] + s[3]) / 2
@@ -460,7 +462,7 @@ export const QUESTIONS: Record<BuildingId, Make[]> = {
 }
 
 /** A short name for a question, made of its template and what it asked, to tell later whether it has been asked before. */
-const keyOf = (template: number, q: Question) => { let h = 5381; for (const c of q.ask + q.why) h = ((h * 33) ^ c.charCodeAt(0)) >>> 0; return `${template}:${h.toString(36)}` }
+const keyOf = (template: number, q: Question) => { let h = 5381; for (const c of q.ask + q.why + (q.figure ? JSON.stringify(q.figure) : '')) h = ((h * 33) ^ c.charCodeAt(0)) >>> 0; return `${template}:${h.toString(36)}` }
 /** A question for a building. `seen` holds the keys of those asked lately, oldest first, so neither the kind nor the numbers come back soon. */
 export const ask = (id: BuildingId, level: number, seed: number, seen: string[] = []): { q: Question; key: string } => {
   const r = rng(seed), template = notLately(r, QUESTIONS[id].length, seen.map(k => parseInt(k)))
