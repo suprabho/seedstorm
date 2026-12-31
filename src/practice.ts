@@ -1,8 +1,9 @@
-import type { Region } from './engine'
+import type { BuildingId, WonderId } from './town'
 import { BASE, apply, barrierLabel, barrierSum, between, freshRoad, gateSum, greedy, makePair, makeStone, pick, rng, shuffle, solve, tidy, type Barrier, type CurveKind, type Gate, type Kit, type Rng, type Road, type Stage } from './math'
 
 /** One obstacle: a gate of these kinds, a wall of these three stones, a curve, or a gate that can lift you above zero. */
 type Part = { gate: string[] } | { wall: [Barrier['kind'], Barrier['kind'], Barrier['kind']] } | { curve: CurveKind } | 'climb'
+type PlotId = BuildingId | WonderId
 export type Practice = {
   id: string; name: string; hint: string
   start: [number, number]; parts: Part[]
@@ -14,42 +15,93 @@ export type Practice = {
 const NUMBERS = ['add', 'times', 'timesAdd', 'addTimes']
 const hasGate = (...kinds: string[]) => (r: Road) => r.stages.some(s => s.type === 'gate' && s.options.some(o => kinds.includes(o.kind)))
 const hasStone = (...kinds: string[]) => (r: Road) => r.stages.some(s => s.type === 'wall' && s.options.some(o => kinds.includes(o.kind)))
-const freeGeode = (r: Road) => r.best.some(s => s.type === 'wall' && s.after === s.before)
+const freeStone = (r: Road) => r.best.some(s => s.type === 'wall' && s.after === s.before)
 const decimals = (r: Road) => r.best.some(s => !Number.isInteger(s.after))
 /** Lines and bends are the first curves on the road. Once waves arrive too, any curve will do, so waves aren't crowded out. */
 const hasCurve = (kind: CurveKind) => (r: Road, kit: Kit) => r.stages.some(s => s.type === 'curve' && (s.kind === kind || kit.curves.length > 2))
 
 /**
- * Five short challenges for each region, in order, and then its full road.
- * To change a set, edit its list. Progress is kept by id, so steps can be reordered or moved without losing it.
+ * Five short challenges on the way to each building, one for each stone of the path that leads to it. Most of them practise what the
+ * building before it taught. To change a set, edit its list. Progress is kept by id, so steps can be reordered or moved without losing it.
  */
-export const PRACTICE: Record<Region, Practice[]> = {
-  coast: [
+export const PRACTICE: Record<PlotId, Practice[]> = {
+  granary: [
     { id: 'grow', name: 'Add or multiply', hint: 'Work out which side leaves you with more. With 12 shapes, + 10 beats × 1.5.', start: [6, 20], parts: [{ gate: ['add', 'times'] }, { gate: ['add', 'times'] }, { gate: ['add', 'times'] }], used: hasGate('add', 'times') },
     { id: 'brackets', name: 'Brackets', hint: '2(n + 5) doubles the 5 as well. 2n + 5 does not.', start: [6, 20], parts: [{ gate: ['timesAdd', 'addTimes'] }, { gate: ['timesAdd', 'addTimes', 'add'] }, { gate: ['timesAdd', 'addTimes'] }], used: hasGate('timesAdd', 'addTimes') },
     { id: 'stones', name: 'Stone prices', hint: 'Basalt takes the number on it. Marble takes a fraction of your count. Break the cheapest.', start: [60, 140], parts: [{ wall: ['basalt', 'basalt', 'marble'] }, { gate: ['add', 'times'] }, { wall: ['basalt', 'marble', 'marble'] }], used: hasStone('basalt', 'marble') },
-    { id: 'geodes', name: 'Free geodes', hint: 'A geode is free if your count divides exactly by its number. With 24 shapes, ÷6 is free.', start: [20, 60], needs: freeGeode, parts: [{ wall: ['geode', 'geode', 'geode'] }, { gate: ['add', 'times'] }, { wall: ['geode', 'geode', 'basalt'] }], used: hasStone('geode') },
+    { id: 'geodes', name: 'Free geodes', hint: 'A geode is free if your count divides exactly by its number. With 24 shapes, ÷6 is free.', start: [20, 60], needs: freeStone, parts: [{ wall: ['geode', 'geode', 'geode'] }, { gate: ['add', 'times'] }, { wall: ['geode', 'geode', 'basalt'] }], used: hasStone('geode') },
     { id: 'lines', name: 'Straight lines', hint: 'Set the slope so your path hits the most stones, then launch. Hit 12 to double.', start: [15, 40], parts: [{ curve: 'line' }, { gate: ['add', 'times'] }, { curve: 'line' }], used: hasCurve('line') },
   ],
-  stepwell: [
-    { id: 'less', name: 'Take away first', hint: '3(n − 10) suits a big swarm, not a small one. With 15 shapes it leaves you at 15.', start: [12, 30], parts: [{ gate: ['less', 'add'] }, { gate: ['less', 'times'] }, { gate: ['less', 'add'] }], used: hasGate('less') },
+  aqueduct: [
+    { id: 'percents', name: 'Percentages', hint: '+ 50% adds half of what you have. With 40 shapes, that is 20 more.', start: [12, 40], parts: [{ gate: ['percent', 'add'] }, { gate: ['percent', 'times'] }, { gate: ['percent', 'add'] }], used: hasGate('percent') },
+    { id: 'halving', name: 'Halve, then add', hint: 'n/2 + 30 halves your count first. With 20 shapes it gives 40.', start: [12, 40], parts: [{ gate: ['half', 'times'] }, { gate: ['half', 'add'] }, { gate: ['half', 'times'] }], used: hasGate('half') },
+    { id: 'sandstone', name: 'Sandstone', hint: 'It takes its percentage twice or more, each time from what is left. Two lots of 10% take 19%, not 20%.', start: [80, 200], parts: [{ wall: ['sandstone', 'sandstone', 'basalt'] }, { gate: ['percent', 'add'] }, { wall: ['sandstone', 'marble', 'basalt'] }], used: hasStone('sandstone') },
     { id: 'fractions', name: 'Compare fractions', hint: 'Every stone here is marble, so the smallest fraction costs least. 2/7 is less than 1/3.', start: [80, 200], parts: [{ wall: ['marble', 'marble', 'marble'] }, { wall: ['marble', 'marble', 'marble'] }, { wall: ['marble', 'marble', 'marble'] }], used: hasStone('marble') },
-    { id: 'climb', name: 'Below zero', hint: 'You start below zero, where multiplying takes you further down. Get above zero first.', start: [-20, -6], parts: ['climb', { gate: NUMBERS }, { gate: NUMBERS }], used: hasGate('less') },
-    { id: 'cheapest', name: 'Three kinds of stone', hint: 'Price all three stones before you pick one.', start: [40, 100], parts: [{ wall: ['basalt', 'marble', 'geode'] }, { gate: NUMBERS }, { wall: ['basalt', 'marble', 'geode'] }], used: hasStone('basalt', 'marble', 'geode') },
+    { id: 'less', name: 'Take away first', hint: '3(n − 10) suits a big swarm, not a small one. With 15 shapes it leaves you at 15.', start: [12, 30], parts: [{ gate: ['less', 'add'] }, { gate: ['less', 'times'] }, { gate: ['less', 'add'] }], used: hasGate('less') },
+  ],
+  orchard: [
+    { id: 'squares', name: 'Square gates', hint: 'n² ÷ 10 is your count times itself, then divided by 10. With 20 shapes it gives 40.', start: [10, 30], parts: [{ gate: ['square', 'times'] }, { gate: ['square', 'add'] }, { gate: ['square', 'times'] }], used: hasGate('square') },
+    { id: 'roots', name: 'Square roots', hint: '√n is the number that makes n when multiplied by itself. √25 is 5, so 8√n gives 40.', start: [16, 64], parts: [{ gate: ['root', 'times'] }, { gate: ['root', 'add'] }, { gate: ['root', 'times'] }], used: hasGate('root') },
+    { id: 'takeFrom', name: 'Take it from a number', hint: '100 − n gives more when you have less. With 30 shapes it gives 70.', start: [12, 30], parts: [{ gate: ['from', 'times'] }, { gate: ['from', 'add'] }, { gate: ['from', 'addTimes'] }], used: hasGate('from') },
+    { id: 'pyrite', name: 'Pyrite', hint: 'It takes a square number. 7² is 49.', start: [60, 160], parts: [{ wall: ['pyrite', 'pyrite', 'marble'] }, { gate: ['add', 'times'] }, { wall: ['pyrite', 'basalt', 'marble'] }], used: hasStone('pyrite') },
     { id: 'bends', name: 'Curves that bend', hint: '“Bend” sets how sharply the path turns. “Level at” sets where it comes back in line with your start.', start: [15, 40], parts: [{ curve: 'parabola' }, { gate: NUMBERS }, { curve: 'parabola' }], used: hasCurve('parabola') },
   ],
-  night: [
+  lighthouse: [
+    { id: 'powers', name: 'Powers', hint: '(3/2)² is 3/2 × 3/2, which is 2.25. 1.1⁵ is five lots of × 1.1, about 1.61.', start: [12, 40], parts: [{ gate: ['power', 'times'] }, { gate: ['power', 'add'] }, { gate: ['power', 'times'] }], used: hasGate('power') },
+    { id: 'logs', name: 'Logarithms', hint: 'log₂ n asks how many times 2 is multiplied to make n. log₂ 32 is 5, because 2⁵ is 32.', start: [16, 64], parts: [{ gate: ['log', 'times'] }, { gate: ['log', 'add'] }, { gate: ['log', 'times'] }], used: hasGate('log') },
+    { id: 'ice', name: 'Ice', hint: '3 log₂ 64 takes 18, because log₂ 64 is 6.', start: [80, 200], parts: [{ wall: ['ice', 'ice', 'basalt'] }, { gate: ['add', 'times'] }, { wall: ['ice', 'marble', 'basalt'] }], used: hasStone('ice') },
+    { id: 'climb', name: 'Below zero', hint: 'You start below zero, where multiplying takes you further down. Get above zero first.', start: [-20, -6], parts: ['climb', { gate: NUMBERS }, { gate: NUMBERS }], used: hasGate('less') },
     { id: 'halves', name: 'Decimal counts', hint: '7 × 1.5 is 10.5. Only a whole number can get a free geode.', start: [7, 21], needs: decimals, parts: [{ gate: ['times', 'add'] }, { wall: ['geode', 'marble', 'basalt'] }, { gate: ['times', 'addTimes'] }], used: decimals },
-    { id: 'setup', name: 'Set up a geode', hint: 'Choose the gate that makes a geode free, even if it gives you less at first.', start: [12, 40], ahead: true, needs: freeGeode, parts: [{ gate: NUMBERS }, { wall: ['geode', 'geode', 'basalt'] }, { gate: NUMBERS }], used: hasStone('geode') },
-    { id: 'siege', name: 'Stone after stone', hint: 'Nothing here helps you grow. Lose as little as you can at each wall.', start: [120, 240], parts: [{ wall: ['basalt', 'marble', 'marble'] }, { wall: ['basalt', 'marble', 'geode'] }, { wall: ['basalt', 'basalt', 'marble'] }], used: hasStone('basalt', 'marble', 'geode') },
+  ],
+  observatory: [
+    { id: 'waves', name: 'Waves', hint: '“Height” sets how far the wave swings. “Ripples” sets how often. Match both to the stones.', start: [15, 40], parts: [{ curve: 'sine' }, { gate: ['add', 'times'] }, { curve: 'sine' }], used: hasCurve('sine') },
+    { id: 'cheapest', name: 'Three kinds of stone', hint: 'Price all three stones before you pick one.', start: [40, 100], parts: [{ wall: ['basalt', 'marble', 'geode'] }, { gate: NUMBERS }, { wall: ['basalt', 'marble', 'geode'] }], used: hasStone('basalt', 'marble', 'geode') },
+    { id: 'setup', name: 'Set up a geode', hint: 'Choose the gate that makes a geode free, even if it gives you less at first.', start: [12, 40], ahead: true, needs: freeStone, parts: [{ gate: NUMBERS }, { wall: ['geode', 'geode', 'basalt'] }, { gate: NUMBERS }], used: hasStone('geode') },
     { id: 'launch', name: 'Grow, then launch', hint: 'A bigger swarm cuts a wider path, so grow first and then aim.', start: [15, 40], parts: [{ gate: NUMBERS }, { gate: NUMBERS }, { curve: 'line' }], used: r => r.stages.findIndex(s => s.type === 'curve') > r.stages.findIndex(s => s.type === 'gate') },
+    { id: 'waveAfter', name: 'Choose, then ride', hint: 'Keep as many shapes as you can at the wall. A bigger swarm cuts a wider wave.', start: [60, 140], parts: [{ wall: ['basalt', 'marble', 'geode'] }, { gate: ['power', 'times'] }, { curve: 'sine' }], used: hasCurve('sine') },
+  ],
+  weatherTower: [
+    { id: 'slopes', name: 'Derivatives', hint: 'The dash means the slope. n² becomes 2n, and 8n becomes 8, so (n² + 8n)′ is 2n + 8.', start: [8, 30], parts: [{ gate: ['slope', 'times'] }, { gate: ['slope', 'add'] }, { gate: ['slope', 'times'] }], used: hasGate('slope') },
+    { id: 'areas', name: 'Integrals', hint: '∫₀ⁿ x dx is the area of a triangle n wide and n tall: n² ÷ 2.', start: [12, 30], parts: [{ gate: ['integral', 'times'] }, { gate: ['integral', 'add'] }, { gate: ['integral', 'times'] }], used: hasGate('integral') },
+    { id: 'slopeArea', name: 'Slope or area', hint: 'Work out both. The slope grows steadily, and the area grows faster as you do.', start: [12, 30], parts: [{ gate: ['integral', 'slope'] }, { wall: ['basalt', 'marble', 'geode'] }, { gate: ['slope', 'integral'] }], used: hasGate('slope', 'integral') },
+    { id: 'siege', name: 'Stone after stone', hint: 'Nothing here helps you grow. Lose as little as you can at each wall.', start: [120, 240], parts: [{ wall: ['basalt', 'marble', 'marble'] }, { wall: ['basalt', 'marble', 'geode'] }, { wall: ['basalt', 'basalt', 'marble'] }], used: hasStone('basalt', 'marble', 'geode') },
     { id: 'curves', name: 'Two curves', hint: 'Where you stand when you arrive is where the curve starts.', start: [20, 60], parts: [{ curve: 'parabola' }, { gate: NUMBERS }, { curve: 'line' }], used: r => r.stages.filter(s => s.type === 'curve').length > 1 },
+  ],
+  library: [
+    { id: 'choosing', name: 'Ways to choose', hint: 'C(5,2) is how many pairs you can pick from 5 things: 5 × 4 ÷ 2 = 10.', start: [12, 40], parts: [{ gate: ['choose', 'times'] }, { gate: ['choose', 'add'] }, { gate: ['choose', 'times'] }], used: hasGate('choose') },
+    { id: 'primes', name: 'Prime counts', hint: 'Obsidian is free if your count is prime. 29 is prime. 27 is not, because 3 × 9 makes 27.', start: [20, 60], needs: freeStone, parts: [{ wall: ['obsidian', 'geode', 'basalt'] }, { gate: ['add', 'timesAdd'] }, { wall: ['obsidian', 'geode', 'marble'] }], used: hasStone('obsidian') },
+    { id: 'makePrime', name: 'Land on a prime', hint: 'Choose the gate that makes the obsidian free, even if it gives you less at first.', start: [8, 24], ahead: true, needs: freeStone, parts: [{ gate: ['add', 'timesAdd'] }, { wall: ['obsidian', 'obsidian', 'geode'] }], used: hasStone('obsidian') },
+    { id: 'chances', name: 'Choose or grow', hint: 'C(m,k) is a fixed number to add. A power grows with your count.', start: [12, 40], parts: [{ gate: ['choose', 'power'] }, { wall: ['sandstone', 'marble', 'basalt'] }, { gate: ['choose', 'percent'] }], used: hasGate('choose', 'power') },
+    { id: 'threeRules', name: 'Free, or a price', hint: 'Check for a free stone first. Then compare what the others take.', start: [40, 100], parts: [{ wall: ['obsidian', 'geode', 'sandstone'] }, { gate: ['add', 'times'] }, { wall: ['obsidian', 'geode', 'pyrite'] }], used: hasStone('obsidian', 'geode') },
+  ],
+  garden: [
+    { id: 'mixPercent', name: 'Percent or power', hint: 'Turn both into one multiplier. + 60% is × 1.6, and (5/4)² is about × 1.56.', start: [20, 60], parts: [{ gate: ['power', 'percent'] }, { gate: ['percent', 'times'] }, { gate: ['power', 'percent'] }], used: hasGate('percent', 'power') },
+    { id: 'mixSquares', name: 'Squares and roots', hint: 'Squares suit a big count. Roots suit a small one.', start: [10, 30], parts: [{ gate: ['square', 'root'] }, { wall: ['pyrite', 'basalt', 'marble'] }, { gate: ['root', 'square'] }], used: hasGate('square', 'root') },
+    { id: 'mixFrost', name: 'Ice and sandstone', hint: 'Price every stone before you pick one.', start: [80, 200], parts: [{ wall: ['ice', 'sandstone', 'marble'] }, { gate: ['half', 'times'] }, { wall: ['ice', 'sandstone', 'pyrite'] }], used: hasStone('ice', 'sandstone') },
+    { id: 'mixCurves', name: 'A line, then a wave', hint: 'Hit 12 stones on each curve to double twice.', start: [15, 40], parts: [{ curve: 'line' }, { gate: ['percent', 'add'] }, { curve: 'sine' }], used: hasCurve('line') },
+    { id: 'mixGrowth', name: 'Grow three ways', hint: 'Work out both sides exactly. They are close.', start: [12, 40], parts: [{ gate: ['log', 'percent'] }, { gate: ['power', 'addTimes'] }, { gate: ['integral', 'times'] }], used: hasGate('log', 'integral', 'power') },
+  ],
+  stepwell: [
+    { id: 'stepBig', name: 'Big stones', hint: 'Every wall costs a lot here. Find the cheapest way through.', start: [150, 300], parts: [{ wall: ['pyrite', 'ice', 'sandstone'] }, { wall: ['marble', 'sandstone', 'basalt'] }, { wall: ['ice', 'pyrite', 'marble'] }], used: hasStone('pyrite', 'ice', 'sandstone') },
+    { id: 'stepFlip', name: 'Small, then flipped', hint: 'A number minus n rewards a small count. Read both gates before you choose.', start: [12, 30], parts: [{ gate: ['from', 'half'] }, { gate: ['less', 'times'] }, { gate: ['from', 'add'] }], used: hasGate('from', 'less') },
+    { id: 'stepFree', name: 'Plan for free', hint: 'Look at the wall first, then choose the gate that makes a stone free.', start: [12, 40], ahead: true, needs: freeStone, parts: [{ gate: NUMBERS }, { wall: ['geode', 'geode', 'obsidian'] }, { gate: NUMBERS }], used: hasStone('geode', 'obsidian') },
+    { id: 'stepBend', name: 'Bend, then break', hint: 'Double on the curve, then spend as little as you can.', start: [20, 50], parts: [{ curve: 'parabola' }, { wall: ['marble', 'sandstone', 'basalt'] }, { gate: ['percent', 'add'] }], used: hasCurve('parabola') },
+    { id: 'stepCount', name: 'Count the ways', hint: 'C(6,2) is 6 × 5 ÷ 2 = 15. C(6,3) is 20.', start: [12, 40], parts: [{ gate: ['choose', 'percent'] }, { gate: ['choose', 'slope'] }, { gate: ['choose', 'half'] }], used: hasGate('choose') },
+  ],
+  planetarium: [
+    { id: 'starSlopes', name: 'Slopes and squares', hint: 'n² ÷ k overtakes 2n + k once your count is big enough.', start: [12, 30], parts: [{ gate: ['slope', 'square'] }, { gate: ['integral', 'addTimes'] }, { gate: ['slope', 'square'] }], used: hasGate('slope', 'square', 'integral') },
+    { id: 'starPrimes', name: 'Primes and powers', hint: 'A power often leaves a decimal, and a decimal is never prime.', start: [20, 60], parts: [{ wall: ['obsidian', 'pyrite', 'basalt'] }, { gate: ['power', 'add'] }, { wall: ['obsidian', 'geode', 'marble'] }], used: hasStone('obsidian') },
+    { id: 'starWaves', name: 'Two waves', hint: 'Set the ripples first, and then the height.', start: [20, 50], parts: [{ curve: 'sine' }, { wall: ['marble', 'ice', 'basalt'] }, { curve: 'sine' }], used: hasCurve('sine') },
+    { id: 'starPlan', name: 'Think ahead', hint: 'Read the whole road before you start. The biggest number is not always right.', start: [15, 40], ahead: true, needs: freeStone, parts: [{ gate: ['add', 'times'] }, { wall: ['geode', 'geode', 'obsidian'] }, { gate: ['percent', 'times'] }], used: hasStone('geode', 'obsidian') },
+    { id: 'starAll', name: 'Everything at once', hint: 'A gate, a wall and a curve. Take each one slowly.', start: [20, 50], parts: [{ gate: ['log', 'power'] }, { wall: ['ice', 'pyrite', 'sandstone'] }, { curve: 'parabola' }], used: hasGate('log', 'power') },
   ],
 }
 const ALL = Object.values(PRACTICE).flat()
 export const practiceOf = (id: string) => ALL.find(p => p.id === id)
-/** The first step in a region that hasn't been done, or nothing once all five are. */
-export const nextStep = (done: string[], region: Region) => PRACTICE[region].find(p => !done.includes(p.id))
+/** The five steps a step belongs to. */
+export const stretchWith = (id: string) => Object.values(PRACTICE).find(ps => ps.some(p => p.id === id))!
+/** The first step on the way to a building that hasn't been done, or nothing once all five are. */
+export const nextStep = (done: string[], to: PlotId) => PRACTICE[to].find(p => !done.includes(p.id))
 
 /** Two ways up from below zero. Both are written with the count in them, because that is what makes them surprising. */
 const makeClimb = (r: Rng, n: number): [Gate, Gate] => {
@@ -64,6 +116,10 @@ const makeStage = (r: Rng, p: Part, reach: number[]): Stage => {
   const n = reach[Math.floor((reach.length - 1) * 0.7)]
   if (p === 'climb') return { type: 'gate', options: makeClimb(r, n) }
   if ('curve' in p) return { type: 'curve', kind: p.curve, seed: Math.floor(r() * 1e9) }
+  if ('gate' in p && !p.gate.every(k => NUMBERS.includes(k) || k === 'less')) { // the first kind is what this step is about, so it is always on offer
+    const [main, ...others] = p.gate
+    return { type: 'gate', options: makePair(r, { gates: [main, pick(r, others)], stones: [], curves: [] }, 0, n, reach[reach.length - 1]) }
+  }
   if ('gate' in p) return { type: 'gate', options: makePair(r, { gates: p.gate, stones: [], curves: [] }, 0, n, reach[reach.length - 1]) }
   const out: Barrier[] = []
   for (const kind of p.wall) {
@@ -95,8 +151,10 @@ export const makePractice = (id: string, seed: number): Road => {
     // Poor aim has to fail even on the best route, or there is nothing to practise.
     const goal = roundest(Math.max(below, curved ? endings(start, stages, 0.4).reduce((a, b) => Math.max(a, b)) : -Infinity), pass)
     if (!goal || goal > 3000 || ends.filter(n => n >= goal).length > Math.max(1, ends.length * 0.45)) continue
+    // This check is quick, and searching for the best route is slow, so it goes first.
+    if (p.ahead && greedy({ start, stages }, 1) >= goal) continue
     const best = solve(start, stages), road: Road = { seed, kit: BASE, start, stages, monolith: goal, best, bestCount: tidy(best[best.length - 1].after), practice: id }
-    if ((p.ahead && greedy(road, 1) >= goal) || (p.needs && !p.needs(road))) continue
+    if (p.needs && !p.needs(road)) continue
     return road
   }
   throw new Error(`No road for ${id}`)
@@ -110,10 +168,10 @@ export const judge = (road: Road, at: number, n: number, choice: number): Verdic
   const ok = rows[choice].right, later = outs[ends.indexOf(top)] < Math.max(...outs)
   return { ok, title: ok ? 'Right' : 'Not the best one', rows, note: later ? 'The smaller number wins here, because of what comes next.' : undefined }
 }
-/** A full road for a region. Of a few drawn, it takes the one that calls for the most of what the five steps practise. */
-export const fullRoad = (region: Region, seed: () => number, kit: Kit, last?: Road): Road => {
-  const score = (r: Road) => PRACTICE[region].filter(p => p.used(r, kit)).length
+/** A full road on the way to a building. Of a few drawn, it takes the one that calls for the most of what the five steps practise. */
+export const fullRoad = (to: PlotId, seed: () => number, kit: Kit, last?: Road): Road => {
+  const score = (r: Road) => PRACTICE[to].filter(p => p.used(r, kit)).length
   let best = freshRoad(seed, kit, last), top = score(best)
-  for (let i = 0; i < 11 && top < PRACTICE[region].length; i++) { const r = freshRoad(seed, kit, last), n = score(r); if (n > top) { best = r; top = n } }
+  for (let i = 0; i < 11 && top < PRACTICE[to].length; i++) { const r = freshRoad(seed, kit, last), n = score(r); if (n > top) { best = r; top = n } }
   return best
 }

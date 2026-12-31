@@ -1,5 +1,5 @@
 import type { Region } from './engine'
-import { freeLand, isBuilt, type PlotId, type Save } from './save'
+import { isBuilt, type PlotId, type Save } from './save'
 import { BUILDINGS, WONDERS } from './town'
 
 /** The whole world on one phone screen, in map units. Everything here is drawn back to front by y. */
@@ -15,16 +15,6 @@ export const REGIONS = Object.keys(REGION_SPOTS) as Region[]
 /** The Wonder that opens each region. The coast is open from the start. */
 export const OPENED_BY: Record<Region, PlotId | null> = { coast: null, stepwell: 'stepwell', night: 'planetarium' }
 export const isOpen = (s: Save, r: Region) => { const by = OPENED_BY[r]; return !by || isBuilt(s, by) }
-
-const PLOTS = [...BUILDINGS, ...WONDERS]
-export type Goal = { id: PlotId; state: 'begun' | 'ready' | 'saving'; short: number }
-/** What to do next: finish what is begun, else build what the land allows, else save for the cheapest. */
-export const nextGoal = (s: Save): Goal | null => {
-  const left = PLOTS.filter(p => !isBuilt(s, p.id)), free = freeLand(s), begun = left.find(p => s.claimed.includes(p.id))
-  if (begun) return { id: begun.id, state: 'begun', short: 0 }
-  const p = left.find(q => q.land <= free) ?? [...left].sort((a, b) => a.land - b.land)[0]
-  return p ? { id: p.id, state: p.land <= free ? 'ready' : 'saving', short: Math.max(0, p.land - free) } : null
-}
 
 export const TILE = 13 // half the width of one ground tile
 export type Ground = Spot & { of: PlotId | Region }

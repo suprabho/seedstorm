@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { BASE, apply, greedy, rng, type Road } from '../src/math'
-import { PRACTICE, endings, fullRoad, judge, makePractice, nextStep } from '../src/practice'
-import type { Region } from '../src/engine'
+import { apply, greedy } from '../src/math'
+import { PRACTICE, endings, judge, makePractice, nextStep } from '../src/practice'
+import type { PlotId } from '../src/save'
 import { clean, empty, merge } from '../src/save'
-import { BUILDINGS, kitFor } from '../src/town'
+import { PLOTS } from '../src/path'
 
-const regions = Object.keys(PRACTICE) as Region[], steps = regions.flatMap(r => PRACTICE[r])
-it('gives every region five steps, each with its own id', () => {
-  for (const r of regions) expect(PRACTICE[r]).toHaveLength(5)
+const stretches = Object.keys(PRACTICE) as PlotId[], steps = stretches.flatMap(r => PRACTICE[r])
+it('gives the way to every building five steps, each with its own id', () => {
+  expect(stretches).toEqual(PLOTS.map(p => p.id))
+  for (const r of stretches) expect(PRACTICE[r]).toHaveLength(5)
   expect(new Set(steps.map(p => p.id)).size).toBe(steps.length)
 })
 describe.each(steps.map(p => [p.id, p] as const))('%s', (id, p) => {
@@ -28,14 +29,6 @@ describe.each(steps.map(p => [p.id, p] as const))('%s', (id, p) => {
   })
   it('varies', () => expect(new Set(roads.map(r => JSON.stringify([r.start, r.monolith, r.best]))).size).toBeGreaterThan(40))
 })
-describe.each([['nothing built', BASE], ['everything built', kitFor(BUILDINGS.map(b => b.id))]] as const)('full roads with %s', (_n, kit) => {
-  it.each(regions)('call for what %s practises', region => {
-    const r = rng(4), seed = () => 1 + Math.floor(r() * 1e6)
-    let last: Road | undefined, met = 0
-    for (let i = 0; i < 25; i++) { last = fullRoad(region, seed, kit, last); expect(last.practice).toBeUndefined(); met += PRACTICE[region].filter(p => p.used(last!, kit)).length }
-    expect(met / 25).toBeGreaterThan(4.6)
-  }, 30000)
-})
 it('marks the choices that lead to the best end, and only those', () => {
   for (const p of steps) for (let i = 1; i <= 30; i++) {
     const road = makePractice(p.id, i)
@@ -49,8 +42,8 @@ it('marks the choices that lead to the best end, and only those', () => {
       } else n = apply(s, 0, n)
     })
     expect(n).toBe(road.bestCount) // following every tick gives the best result there is
-    // With gates alone, the bigger number is always right.
-    if (road.stages.every(s => s.type === 'gate')) expect(judge(road, 0, road.start, 0).note).toBeUndefined()
+    // With gates that keep bigger counts bigger, the bigger number is always right. Only k − n turns that round.
+    if (road.stages.every(s => s.type === 'gate' && s.options.every(o => o.kind !== 'from'))) expect(judge(road, 0, road.start, 0).note).toBeUndefined()
   }
 })
 it('keeps practice in the save, old saves included', () => {
@@ -58,5 +51,5 @@ it('keeps practice in the save, old saves included', () => {
   expect(clean(old)).toEqual({ ...empty(), runs: 3 })
   expect(clean({ ...empty(), practised: ['grow', 'nope', 4, 'grow'] })!.practised).toEqual(['grow'])
   expect(merge({ ...empty(), practised: ['grow'] }, { ...empty(), practised: ['lines'] }).practised).toEqual(['grow', 'lines'])
-  expect(nextStep(['grow'], 'coast')!.id).toBe('brackets'); expect(nextStep(PRACTICE.coast.map(p => p.id), 'coast')).toBeUndefined()
+  expect(nextStep(['grow'], 'granary')!.id).toBe('brackets'); expect(nextStep(PRACTICE.granary.map(p => p.id), 'granary')).toBeUndefined()
 })

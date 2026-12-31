@@ -1,9 +1,11 @@
-import { ArrowRight, Backspace, Check, House, Path, X } from '@phosphor-icons/react'
+import { ArrowRight, Backspace, Check, House, X } from '@phosphor-icons/react'
 import { useEffect, useMemo, useState } from 'react'
 import { CURVES, FIELD_LENGTH, rng, wave, type Curve, type Slider } from './math'
 import { Plot } from './Plot'
 import { answerText, ask, isRight, type Answer, type Question } from './questions'
 import { FACTS_NEEDED, NEED, isBuilt, type PlotId, type Save } from './save'
+import type { Move } from './path'
+import { MoveLabel } from './Steps'
 import { sfx } from './sound'
 import { nameOf, partOf } from './TownScreen'
 import { BUILDINGS, WONDERS, type BuildingId, type WonderId } from './town'
@@ -12,9 +14,9 @@ import { FACTS, sourceOf } from './wonders'
 
 const isWonder = (id: PlotId): id is WonderId => WONDERS.some(w => w.id === id)
 type Item = { q: Question; key: number; template: number; fact?: number; source?: string }
-type Props = { id: PlotId; save: Save; update: (f: (s: Save) => Save) => void; leave: () => void; step?: string; run: () => void; raised: (id: PlotId) => void } // `run` goes on to the practice step named by `step`, or to a full road
+type Props = { id: PlotId; save: Save; update: (f: (s: Save) => Save) => void; leave: () => void; move: Move; run: () => void; raised: (id: PlotId) => void } // `run` goes on to `move`, which is what the path has next
 
-export function Quiz({ id, save, update, leave, step, run, raised }: Props) {
+export function Quiz({ id, save, update, leave, move, run, raised }: Props) {
   const [practice] = useState(() => isBuilt(save, id)), wonder = isWonder(id)
   const [count, setCount] = useState(0) // right answers this visit
   const draw = (last?: Item): Item => {
@@ -54,7 +56,7 @@ export function Quiz({ id, save, update, leave, step, run, raised }: Props) {
   const next = () => { setItem(draw(item)); setGiven(null) }
   useEffect(() => { if (finished) { raised(id); const t = setTimeout(() => sfx.finale(), 250); return () => clearTimeout(t) } }, [finished])
 
-  if (finished && given === null) return <Raised id={id} leave={leave} step={step} run={run} />
+  if (finished && given === null) return <Raised id={id} leave={leave} move={move} run={run} />
   return (
     <section className="absolute inset-0 z-30 flex flex-col overflow-y-auto bg-[linear-gradient(165deg,#2b2766,#17375f_60%,#0f6670)] px-5 pt-[max(.75rem,var(--sat))] pb-[max(1.25rem,calc(var(--sab)+.5rem))]">
       <header className="flex items-center gap-3">
@@ -83,14 +85,14 @@ export function Quiz({ id, save, update, leave, step, run, raised }: Props) {
   )
 }
 
-function Raised({ id, leave, step, run }: { id: PlotId; leave: () => void; step?: string; run: () => void }) {
+function Raised({ id, leave, move, run }: { id: PlotId; leave: () => void; move: Move; run: () => void }) {
   const p = [...BUILDINGS, ...WONDERS].find(q => q.id === id)!
   return (
     <section className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-[linear-gradient(165deg,#2b2766,#17375f_60%,#0f6670)] px-6 pb-6 text-center">
       <div className="scale-125 pb-6"><Plot id={id} part={1} className="rise" /></div>
       <h1 className="text-4xl leading-tight font-bold text-balance">The {p.name} stands</h1>
       <p className="mt-3 text-xl leading-snug text-balance">You gain: {p.gains}.</p>
-      <Big onClick={run} className="!mt-8"><Path weight="bold" /> {step ? `Practise: ${step}` : 'Try it on the road'}</Big>
+      <Big onClick={run} className="!mt-8"><MoveLabel move={move} /></Big>
       <Plain onClick={leave}><House weight="fill" /> Back to town</Plain>
     </section>
   )

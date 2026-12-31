@@ -326,7 +326,7 @@ export const solve = (start: number, stages: Stage[]): Step[] => {
 }
 
 /** Always takes the biggest result on offer, and hits `curve` of the field. */
-export const greedy = (r: Road, curve: number) => r.stages.reduce((n, s) => s.type === 'curve' ? apply(s, 0, n, curve)
+export const greedy = (r: Pick<Road, 'start' | 'stages'>, curve: number) => r.stages.reduce((n, s) => s.type === 'curve' ? apply(s, 0, n, curve)
   : Math.max(...s.options.map((_, c) => apply(s, c, n))), r.start)
 
 /** Redraws until the numbers stay readable and careful play is enough to win. */

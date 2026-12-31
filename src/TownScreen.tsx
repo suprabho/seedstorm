@@ -4,13 +4,13 @@ import type { Region } from './engine'
 import { sea } from './kit/iso-glass.js'
 import { PLOT, Plot } from './Plot'
 import { StepsMenu } from './Steps'
-import { TOWN_HEIGHT, Trail, aimOf, placeOf } from './Trail'
+import { TOWN_HEIGHT, Trail, placeOf } from './Trail'
+import { PLOTS, aimOf, status } from './path'
 import { FACTS_NEEDED, NEED, freeLand, isBuilt, type PlotId, type Save } from './save'
 import { BUILDINGS, WONDERS, type BuildingId, type WonderId } from './town'
 import { Big, Dots, Plain, Round, Sheet, fmt } from './ui'
 import { FACTS, sourceOf } from './wonders'
 
-const PLOTS = [...BUILDINGS, ...WONDERS]
 const isWonder = (id: PlotId): id is WonderId => WONDERS.some(w => w.id === id)
 export const nameOf = (id: PlotId) => PLOTS.find(p => p.id === id)!.name
 const DAY = 864e5
@@ -19,9 +19,10 @@ export const partOf = (s: Save, id: PlotId) => isBuilt(s, id) ? 1 : isWonder(id)
 export const REGION_NAMES: Record<Region, string> = { coast: 'Coast', stepwell: 'Dusk', night: 'Night' }
 export const regionsOf = (s: Save): Region[] => ['coast', ...(isBuilt(s, 'stepwell') ? ['stepwell' as const] : []), ...(isBuilt(s, 'planetarium') ? ['night' as const] : [])]
 
-type Props = { save: Save; fresh: PlotId | null; region: Region; setRegion: (r: Region) => void; run: () => void; practise: (id: string) => void; study: (id: PlotId) => void; settings: () => void; map: () => void; ready: boolean }
-export function Town({ save, fresh, region, setRegion, run, practise, study, settings, map, ready }: Props) {
-  const [open, setOpen] = useState<PlotId | null>(null)
+type Props = { save: Save; fresh: PlotId | null; sheet?: PlotId; region: Region; setRegion: (r: Region) => void; run: () => void; practise: (id: string) => void; study: (id: PlotId) => void; settings: () => void; map: () => void; ready: boolean }
+/** `sheet` opens with that building's details showing. */
+export function Town({ save, fresh, sheet, region, setRegion, run, practise, study, settings, map, ready }: Props) {
+  const [open, setOpen] = useState<PlotId | null>(sheet ?? null)
   const back = useRef<HTMLCanvasElement>(null), list = useRef<HTMLDivElement>(null)
   useEffect(() => { const c = back.current!; c.width = 215; c.height = 450; sea(c.getContext('2d')!, 215, 450) }, [])
   // Open on the building that comes next, with the way to it in view.
@@ -29,14 +30,15 @@ export function Town({ save, fresh, region, setRegion, run, practise, study, set
     const i = PLOTS.findIndex(p => !isBuilt(save, p.id)), box = list.current!
     if (!fresh && i > 0) box.scrollTop = placeOf[i].top + PLOT.y - (box.clientHeight - 250) * 0.6
   }, [])
-  useEffect(() => { if (fresh) list.current?.querySelector(`#plot-${fresh}`)?.scrollIntoView({ block: 'center' }) }, [fresh])
+  // A building just finished sits at the top, so the five steps that lead on from it show below.
+  useEffect(() => { if (fresh) list.current!.scrollTop = placeOf[PLOTS.findIndex(p => p.id === fresh)].top - 50 }, [fresh])
   const free = freeLand(save), aim = aimOf(save), regions = regionsOf(save)
   return (
     <div className="absolute inset-0 z-10 overflow-hidden">
       <canvas ref={back} aria-hidden className="absolute inset-0 size-full" />
       <div ref={list} className="absolute inset-0 isolate overflow-x-hidden overflow-y-auto pt-[max(.75rem,var(--sat))] pb-[calc(18rem+var(--sab))]">
         <div className="relative mx-auto w-[360px]" style={{ height: TOWN_HEIGHT }}>
-          {PLOTS.map((p, i) => <Trail key={p.id} i={i} save={save} region={region} ready={ready} practise={practise} go={(id, next) => { if (next && save.claimed.includes(id)) study(id); else setOpen(id) }} />)}
+          {PLOTS.map((p, i) => <Trail key={p.id} i={i} save={save} ready={ready} practise={practise} see={setOpen} />)}
           {PLOTS.map((p, i) => {
             const built = isBuilt(save, p.id), begun = save.claimed.includes(p.id), dim = isDim(save, p.id), can = begun || (aim?.id === p.id && aim.ready)
             return (
@@ -67,8 +69,8 @@ export function Town({ save, fresh, region, setRegion, run, practise, study, set
             {regions.map(r => <button key={r} role="radio" aria-checked={region === r} onClick={() => setRegion(r)} className={`h-11 flex-1 cursor-pointer rounded-xl text-lg font-semibold ${region === r ? 'bg-white text-ink' : 'bg-white/14'}`}>{REGION_NAMES[r]}</button>)}
           </div>
         )}
-        {aim?.ready && regions.length < 2 && <p className="text-center text-lg leading-snug">{aim.begun ? `The ${aim.name} is waiting for you.` : `You have enough land for the ${aim.name}.`}</p>}
-        <StepsMenu save={save} region={regions.includes(region) ? region : 'coast'} practise={practise} full={run} ready={ready} skip />
+        <p className={`text-center text-lg leading-snug ${regions.length > 1 ? 'mt-2' : ''}`}>{status(save, fmt)}</p>
+        <StepsMenu save={save} practise={practise} full={run} build={setOpen} ready={ready} skip />
       </footer>
       {open && <Detail id={open} save={save} close={() => setOpen(null)} study={() => { const id = open; setOpen(null); study(id) }} />}
     </div>

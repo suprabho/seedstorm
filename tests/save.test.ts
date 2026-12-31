@@ -13,3 +13,9 @@ it('restores backups and refuses anything else', () => {
   for (const bad of ['', 'hello', btoa('{}'), btoa('null')]) expect(fromBackup(bad)).toBeNull()
   expect(clean({ v: 1, land: 'x', claimed: ['granary', 'nope'], facts: { library: [0, 99, 'a'] } })).toMatchObject({ land: 0, claimed: ['granary'], facts: { library: [0] } })
 })
+it('keeps full levels won, and takes saves from before they were kept', () => {
+  const { felled: _, ...old } = a
+  expect(clean(old)).toEqual(a)
+  expect(clean({ ...a, felled: ['granary', 'nope', 'granary'] })!.felled).toEqual(['granary'])
+  expect(merge({ ...a, felled: ['granary'] }, { ...b, felled: ['aqueduct'] }).felled).toEqual(['granary', 'aqueduct'])
+})
