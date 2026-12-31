@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { rng } from '../src/math'
-import { QUESTIONS, answerText, isRight } from '../src/questions'
+import { MEMORY, notLately, remember } from '../src/deck'
+import { QUESTIONS, answerText, ask, isRight } from '../src/questions'
 import { FACTS } from '../src/wonders'
 describe.each(Object.entries(QUESTIONS))('%s questions', (_id, makes) => {
   it.each(makes.map((m, i) => [i, m] as const))('template %i is right and fair at every level', (_i, make) => {
@@ -14,4 +15,24 @@ describe.each(Object.entries(QUESTIONS))('%s questions', (_id, makes) => {
     }
   })
 })
-it('every Wonder has six complete questions', () => { for (const fs of Object.values(FACTS)) { expect(fs.length).toBe(6); for (const f of fs) expect(new Set(f.options).size).toBe(4) } })
+it('every Wonder has plenty of complete questions, none of them twice', () => {
+  for (const fs of Object.values(FACTS)) {
+    expect(fs.length).toBeGreaterThanOrEqual(20); expect(new Set(fs.map(f => f.ask)).size).toBe(fs.length)
+    for (const f of fs) expect(new Set(f.options).size).toBe(4)
+  }
+})
+it('remembers more questions than any building has kinds', () => { for (const q of [...Object.values(QUESTIONS), ...Object.values(FACTS)]) expect(q.length).toBeLessThan(MEMORY) })
+it('keeps the kind of question and its numbers from coming back soon', () => {
+  for (const id of Object.keys(QUESTIONS) as (keyof typeof QUESTIONS)[]) {
+    let seen: string[] = []; const n = QUESTIONS[id].length, kinds: number[] = []
+    for (let s = 1; s <= 300; s++) { const { key } = ask(id, 1, s * 7919, seen); expect(seen.slice(-n), id).not.toContain(key); kinds.push(parseInt(key)); seen = remember(seen, key) }
+    expect(new Set(kinds.slice(0, n)).size, id).toBe(n)
+    for (let i = 1; i < kinds.length; i++) expect(kinds.slice(Math.max(0, i - Math.floor(n / 2)), i), id).not.toContain(kinds[i])
+  }
+})
+it('goes through every fact before any comes back, then brings back the oldest', () => {
+  const r = rng(5), n = 21; let seen: string[] = []; const got: number[] = []
+  for (let i = 0; i < 200; i++) { const k = notLately(r, n, seen.map(Number)); got.push(k); seen = remember(seen, String(k)) }
+  expect(new Set(got.slice(0, n)).size).toBe(n)
+  for (let i = 1; i < got.length; i++) expect(got.slice(Math.max(0, i - 10), i)).not.toContain(got[i])
+})

@@ -88,9 +88,10 @@ export function Detail({ id, save, close, study }: { id: PlotId; save: Save; clo
       {short && <p className="mt-3 text-lg leading-snug">You have {fmt(free)} of the {fmt(p.land)} land it needs. Every run clears more, win or lose.</p>}
       {!built && <Big onClick={study} disabled={short}><Question weight="bold" /> {begun ? 'Keep building' : `Use ${fmt(p.land)} land`}</Big>}
       {built && !isWonder(id) && <Big onClick={study}>{isDim(save, id) ? <><Lamp weight="fill" /> Relight the lamps</> : <><Play weight="fill" /> Practise</>}</Big>}
+      {built && isWonder(id) && <Big onClick={study}><Question weight="bold" /> Learn something new</Big>}
       {built && isWonder(id) && (
         <ul className="mt-4 space-y-3 text-lg leading-snug">
-          {FACTS[id].map(f => <li key={f.page + f.ask}><b>{f.options[0]}.</b> {f.why} <a className="underline" href={sourceOf(f)} target="_blank" rel="noreferrer">Source</a></li>)}
+          {FACTS[id].filter((_, i) => save.facts[id]?.includes(i)).map(f => <li key={f.page + f.ask}><b>{f.options[0]}.</b> {f.why} <a className="underline" href={sourceOf(f)} target="_blank" rel="noreferrer">Source</a></li>)}
         </ul>
       )}
       {!built && <Plain onClick={close}>Not now</Plain>}
