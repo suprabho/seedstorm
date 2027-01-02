@@ -239,6 +239,57 @@ export const codes = (k: number): Picture => done => lamps([{ digits: '101101001
 export const evenLamp = (bits: number[]): Picture => done => { const ones = bits.reduce((s, b) => s + b, 0) % 2; return lamps([{ digits: bits.join('') + (done ? ones : '?'), gold: bits.length }]) }
 export const addLamps = (a: number, b: number): Picture => after(() => { const n = (a + b).toString(2).length; return lamps([{ digits: a.toString(2).padStart(n, '0'), tops: places(n) }, { digits: b.toString(2).padStart(n, '0') }, { digits: (a + b).toString(2) }]) })
 
+/* ---- patterns that build on themselves ---- */
+/** Numbers in a row of beads. Those left out of `shown` are blank until the end, and the first or last of them is the one asked for. */
+const beads = (s: number[], shown: (i: number) => string, gold: number, over?: string): Drawing => {
+  const n = s.length, step = 320 / n, x = (i: number) => 10 + (i + 0.5) * step, r = Math.min(27, step * 0.36), y = over ? r + step * 0.36 + 21 : 42, marks: Mark[] = []
+  if (over) for (let i = 0; i < n - 1; i++) marks.push(...arrow(arc((x(i) + x(i + 1)) / 2, y - r + 2, step * 0.36, 160, 24)), text((x(i) + x(i + 1)) / 2, y - r - step * 0.36 - 3, over, MUTED, 14))
+  s.forEach((_, i) => { const w = shown(i); marks.push(dot(x(i), y, r, i === gold ? 'gold' : w ? 'sea' : 'ghost')); if (w) marks.push(text(x(i), y + 6, w, INK, Math.min(19, (2 * r - 6) / widthOf(w, 1)))) })
+  return { w: W, h: y + r + 8, marks }
+}
+export const chain = (s: number[], over: string, known: number[]): Picture => done => { const want = known[0] ? 0 : s.length - 1; return beads(s, i => (done || known.includes(i) ? f(s[i]) : i === want ? '?' : ''), want, over) }
+/** With no gap, −1, the picture comes only after the answer and shows how far each number is from the last. */
+export const missing = (s: number[], gap: number): Picture => done => {
+  if (gap < 0) return done ? columns(s.map((v, i) => [v, v, undefined, i ? 'sea' : 'gold'])) : null
+  const d = beads(s, i => (done || i !== gap ? f(s[i]) : '?'), gap), step = 320 / s.length, x = (i: number) => 10 + (i + 0.5) * step
+  return done ? { ...d, h: d.h + 34, marks: [...d.marks, line([[x(0), d.h - 2], [x(0), d.h + 6], [x(1), d.h + 6], [x(1), d.h - 2]], GOLD), text((x(0) + x(1)) / 2, d.h + 26, `${f(s[0])} + ${f(s[1])} = ${f(s[2])}`, GOLD)] } : d
+}
+export const stairWays = (n: number, ways: number[]): Picture => done => {
+  if (done) return columns(ways.map((v, i) => [v, v, i + 1, i === n - 1 ? 'gold' : i >= n - 3 ? 'leaf' : 'sea']))
+  const w = Math.min(34, 300 / n), h = Math.min(20, 120 / n), x0 = (W - w * n) / 2
+  return { w: W, h: n * h + 22, marks: range(n).flatMap(i => slab(x0 + i * w, 12 + (n - 1 - i) * h, w - 1, (i + 1) * h, i % 2 ? 'leaf' : 'sea', 5)) }
+}
+export const settles = (a: number, d: number, k: number, y: number): Picture => after(() => {
+  const s = [a]; for (let i = 0; i < 5; i++) s.push(s[i] / d + k)
+  const far = Math.abs(a - y), sign = a > y ? 1 : -1
+  return plot({ x: [0.5, 7], y: a > y ? [y - far * 0.5, a + far * 0.25] : [a - far * 0.35, y + far * 0.4], lines: [[() => y, 'gold', '7 6']], runs: [[[[7, y], [7, y]], f(y), [6.7, y], [0, sign * 20]]], dots: s.map((v, i) => [i + 1, v, i < 2 ? f(v) : undefined]) })
+})
+const THREADS: Tone[] = ['sea', 'gold', 'leaf', 'coral']
+export const threads = (first: number[], n: number): Picture => done => {
+  const p = first.length, shown = done ? p : p * 2, w = Math.min(46, 290 / shown), x0 = (W - w * shown) / 2 - (done ? 0 : 10), marks: Mark[] = range(shown).flatMap(i => slab(x0 + i * w, 12, w - 5, 84, THREADS[first[i % p]], 5))
+  if (!done) return { w: W, h: 104, marks: [...marks, text(x0 + shown * w + 14, 60, '…', WHITE, 22)] }
+  const at = (n - 1) % p, x = x0 + at * w + w / 2 - 2
+  return { w: W, h: 158, marks: [...marks, ...range(p).map(i => text(x0 + i * w + w / 2 - 2, 116, i + 1, i === at ? GOLD : MUTED, 16)), ...arrow([[x, 138], [x, 121]]), text(x, 154, `thread ${n}`, GOLD)] }
+}
+/** Each square sits along the whole side of the ones before it. */
+export const goldenSquares = (s: number[]): Picture => done => {
+  let [x0, y0, x1, y1] = [0, 0, 1, 1]
+  const at: [number, number, number][] = [[0, 0, 1]]
+  s.slice(1).forEach((v, i) => { const q = i % 4; if (q === 0) { at.push([x1, y0, v]); x1 += v } else if (q === 1) { at.push([x0, y0 - v, v]); y0 -= v } else if (q === 2) { at.push([x0 - v, y0, v]); x0 -= v } else { at.push([x0, y1, v]); y1 += v } })
+  if (y1 - y0 > x1 - x0) { at.forEach(q => { [q[0], q[1]] = [q[1], q[0]] }); [x0, y0, x1, y1] = [y0, x0, y1, x1] } // always lying on its long side
+  const { k, h, to } = fit([[x0, y0], [x1, y1]], 190, 26), tones: Tone[] = ['gold', 'sea', 'leaf', 'coral', 'violet'], marks: Mark[] = []
+  at.forEach(([x, y, v], i) => { const [u, w] = to([x, y]), e = v * k - 1.5; marks.push(poly([[u, w], [u + e, w], [u + e, w + e], [u, w + e]], tones[i % 5])); if (v * k > 17) marks.push(text(u + e / 2, w + e / 2 + 6, v, INK, Math.min(19, v * k * 0.7))) })
+  if (done) { const [u, v] = to([(x0 + x1) / 2, y0]), [a, b] = to([x1, (y0 + y1) / 2]); marks.push(text(u, v - 8, x1 - x0, GOLD, 19), text(a + 20, b + 6, y1 - y0, GOLD, 19)) }
+  return { w: W, h, marks }
+}
+export const goldenStep = (v: number, next: number): Picture => after(() => bars([{ parts: [[v, 'sea', v]] }, { parts: [[v, 'sea', v], [next - v, 'leaf', next - v]], marks: [[0, next, `${f(next)}, about × 1.618`]] }]))
+/** A triangle with its middle cut out, and the middles of what is left, `k` times over. */
+export const triangles = (k: number): Picture => done => {
+  const cut = ([a, b, c]: P[], n: number): P[][] => { if (!n) return [[a, b, c]]; const m = (p: P, q: P): P => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; return [[a, m(a, b), m(a, c)], [m(a, b), b, m(b, c)], [m(a, c), m(b, c), c]].flatMap(t => cut(t as P[], n - 1)) }
+  const at = (x: number, n: number, name: string, big = 78): Mark[] => [...cut([[x, 160 - big * 1.73], [x - big, 160], [x + big, 160]], n).map((t, i, all) => poly(t, (['sea', 'gold', 'leaf'] as const)[Math.floor((i * 3) / all.length)])), text(x, 180, name, MUTED, 15)]
+  return { w: W, h: 188, marks: done ? at(W / 2, k, `round ${k}`, 86) : [...at(88, 0, 'start'), ...at(252, 1, 'round 1')] }
+}
+
 /* ---- chance ---- */
 export const twoDice = (hit: (sum: number) => boolean): Picture => done => {
   const s = 24, x0 = W / 2 - 60, marks: Mark[] = []

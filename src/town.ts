@@ -2,7 +2,7 @@ import type { Thing } from './kit/iso-kit.js'
 import { BUILDINGS as SHAPES, WONDERS as WONDER_SHAPES, atLevel } from './kit/iso-kit.js'
 import { BASE, type Kit } from './math'
 
-export type BuildingId = 'granary' | 'aqueduct' | 'orchard' | 'lighthouse' | 'observatory' | 'weatherTower' | 'workshop' | 'clockTower' | 'pyramid' | 'signalHouse'
+export type BuildingId = 'granary' | 'aqueduct' | 'orchard' | 'lighthouse' | 'observatory' | 'weatherTower' | 'workshop' | 'clockTower' | 'pyramid' | 'signalHouse' | 'loom'
 export type WonderId = 'library' | 'garden' | 'stepwell' | 'planetarium'
 export type Building = { id: BuildingId; name: string; idea: string; land: number; gains: string; adds: Partial<Kit> }
 export type Wonder = { id: WonderId; name: string; idea: string; land: number; gains: string }
@@ -18,6 +18,7 @@ export const BUILDINGS: Building[] = [
   { id: 'clockTower', name: 'Clock tower', idea: 'Remainders and cycles', land: 3000, gains: 'Amber, a stone that takes your remainder', adds: { stones: ['amber'] } },
   { id: 'pyramid', name: 'Pyramid', idea: 'Sums and patterns', land: 3400, gains: 'Gates that add 1 + 2 + 3 and so on', adds: { gates: ['sum'] } },
   { id: 'signalHouse', name: 'Signal house', idea: 'Binary and codes', land: 3800, gains: 'Binary gates', adds: { gates: ['binary'] } },
+  { id: 'loom', name: 'Loom', idea: 'Patterns that build on themselves', land: 4200, gains: 'Gates that do the same sum again and again', adds: { gates: ['again'] } },
 ]
 export const WONDERS: Wonder[] = [
   { id: 'library', name: 'Great Library', idea: 'History', land: 600, gains: 'Al-Khwarizmi joins you and can undo one gate each run' },
@@ -25,7 +26,7 @@ export const WONDERS: Wonder[] = [
   { id: 'stepwell', name: 'Stepwell', idea: 'Culture', land: 600, gains: 'A new region: the sandstone road at dusk' },
   { id: 'planetarium', name: 'Planetarium', idea: 'Astronomy', land: 600, gains: 'A new region: the night road' },
 ]
-/** The order the path goes in. The four newest come last, so a town begun before them keeps its place on the path. */
+/** The order the path goes in. Newer ones come last, so a town begun before them keeps its place on the path. */
 export const PLOTS = [...BUILDINGS.slice(0, 6), ...WONDERS, ...BUILDINGS.slice(6)]
 export const shapeOf = (id: BuildingId | WonderId, level = 1): Thing => atLevel(({ ...SHAPES, ...WONDER_SHAPES })[id](), level)
 

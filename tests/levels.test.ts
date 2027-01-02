@@ -1,6 +1,6 @@
 import { setMath } from '../src/notation'
 import { describe, expect, it } from 'vitest'
-import { apply, barrierCost, barrierLabel, barrierSum, gateSum, makePair, rng } from '../src/math'
+import { apply, barrierCost, barrierLabel, barrierSum, fmt, gateSum, makePair, rng } from '../src/math'
 import { nextMove, stretchOf } from '../src/path'
 import { NEED, clean, empty, freeLand, fromBackup, isRising, landBonus, landFrom, levelCost, levelOf, merge, payLevel, toBackup, type Save } from '../src/save'
 
@@ -46,6 +46,21 @@ describe('the new stones and gates', () => {
       const k = +(setMath(g.label)?.spoken.match(/\d+$/)?.[0] ?? 0); expect(by).toBe(kind === 'sum' ? (k * (k + 1)) / 2 : parseInt(g.label.match(/(\d+)₂$/)![1], 2)); expect(gateSum(g, n)).toContain('=')
     }
   })
+})
+
+it('gates that repeat do their sum as often as the label says, and show each go', () => {
+  const r = rng(11), kinds = new Set<string>()
+  for (const n of [8, 20, 75, 400, 3000]) for (let i = 0; i < 60; i++) {
+    const g = makePair(r, { gates: ['again', 'times'], stones: [], curves: [] }, 1, n, n).find(q => q.kind === 'again')!
+    const [, grow, k, often] = /^(?:(2n) − |n\/2 \+ )([\d,.]+), (twice|3 times)$/.exec(g.label)!, by = +k.replace(/,/g, ''), goes = often === 'twice' ? 2 : 3
+    for (const from of [n, 7, -4, 0]) {
+      let want = from; for (let j = 0; j < goes; j++) want = grow ? want * 2 - by : want / 2 + by
+      expect(g.f(from)).toBeCloseTo(want); expect(gateSum(g, from).split(' → ')).toHaveLength(goes + 1)
+      expect(gateSum(g, from).split(' → ').at(-1)).toBe(fmt(apply({ type: 'gate', options: [g, g] }, 0, from)))
+    }
+    kinds.add(`${grow} ${goes}`)
+  }
+  expect(kinds.size).toBe(3)
 })
 
 it('puts a minus in front of whatever a stone takes', () => {

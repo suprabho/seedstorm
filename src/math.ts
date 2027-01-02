@@ -33,7 +33,8 @@ export const nice = (x: number) => {
 /** Small numbers can be anything, sometimes with a half. Bigger ones are rounded so the sum can be done in your head. */
 const amount = (r: Rng, x: number) => (x < 30 ? Math.max(1, r() < 0.2 ? Math.floor(x) + 0.5 : Math.round(x)) : nice(x))
 
-export type Gate = { label: string; work?: string; kind: string; f: (n: number) => number }
+/** `again` is set on a gate that does one sum several times: that sum, and how many times. */
+export type Gate = { label: string; work?: string; kind: string; f: (n: number) => number; again?: { f: (n: number) => number; times: number } }
 export type Barrier =
   | { kind: 'basalt'; cost: number }
   | { kind: 'sandstone'; percent: number; hits: number }
@@ -104,8 +105,11 @@ export const substitute = (label: string, n: number) => {
   if (/^[+×]/.test(label)) return `${fmt(n)} ${label}`
   return label.replace(/(\d)?n(²)?/, (_, d, sq = '', at: number) => d ? `${d} × ${inner(n)}${sq}` : `${sq || (at && label[at - 1] !== '(') ? inner(n) : fmt(n)}${sq}`)
 }
+/** The count to begin with, then after each go. */
+export const repeated = (f: (n: number) => number, times: number, n: number) => { const out = [n]; for (let i = 0; i < times; i++) out.push(f(out[i])); return out }
 /** The sum shown after a gate. */
 export const gateSum = (g: Gate, n: number) => {
+  if (g.again) return repeated(g.again.f, g.again.times, n).map(x => fmt(tidy(x))).join(' → ')
   const sum = substitute(g.work ?? g.label, n)
   return Number.isFinite(g.f(n)) ? `${sum} ${equals(g.f(n))}` : `${sum} has no real answer: still ${fmt(n)}`
 }
@@ -239,13 +243,19 @@ const makeGate = (r: Rng, kind: string, n: number): Gate => {
       const want = Math.max(4, n * (g - 1)), by = 2 ** Math.max(0, Math.floor(Math.log2(want)) - 3), v = Math.round(want / by) * by
       return { kind, label: `n + ${v.toString(2)}₂`, work: `n + ${fmt(v)}`, f: x => x + v }
     }
+    case 'again': {
+      // Halving and adding k pulls every count towards 2k. Doubling and taking k away pushes them apart.
+      const times = pick(r, [2, 2, 3]), grow = times === 2 && r() < 0.4, k = nice(grow ? ((4 - g) * n) / 3 : ((g - 0.5 ** times) * n) / (2 - 2 * 0.5 ** times))
+      const f = grow ? (x: number) => 2 * x - k : (x: number) => x / 2 + k
+      return { kind, label: `${grow ? `2n − ${fmt(k)}` : `n/2 + ${fmt(k)}`}, ${TIMES[times]}`, f: x => repeated(f, times, x)[times], again: { f, times } }
+    }
     default: { const k = nice((g * n) / Math.log2(n)); return { kind, label: `${fmt(k)} log₂ n`, f: x => k * Math.log2(x) } }
   }
 }
 const TIERS = [
   ['add', 'times', 'timesAdd', 'addTimes', 'less', 'percent', 'half', 'binary'],
-  ['add', 'times', 'percent', 'timesAdd', 'addTimes', 'half', 'choose', 'less', 'sum', 'binary'],
-  ['timesAdd', 'addTimes', 'square', 'root', 'percent', 'from', 'power', 'slope', 'choose', 'less', 'sum'],
+  ['add', 'times', 'percent', 'timesAdd', 'addTimes', 'half', 'choose', 'less', 'sum', 'binary', 'again'],
+  ['timesAdd', 'addTimes', 'square', 'root', 'percent', 'from', 'power', 'slope', 'choose', 'less', 'sum', 'again'],
   ['square', 'root', 'from', 'log', 'addTimes', 'half', 'integral', 'slope', 'power'],
 ]
 /** What the road can use. Buildings in the town add to it. */

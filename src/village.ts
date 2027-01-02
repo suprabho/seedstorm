@@ -120,6 +120,13 @@ const LIFE: Record<PlotId, Life> = {
     each(12, i => { const on = (n >> i) & 1, c = 3 - (i % 4), j = Math.floor(i / 4), a = -0.78 + c * 0.42, z = 0.5 + j * 0.6, f = on ? '#ffd84d' : '#2a2652'; flat(k, [p(a, 1.06, z), p(a + 0.3, 1.06, z), p(a + 0.3, 1.06, z + 0.38), p(a, 1.06, z + 0.38)], f); flat(k, [p(1.06, -a, z), p(1.06, -a - 0.3, z), p(1.06, -a - 0.3, z + 0.38), p(1.06, -a, z + 0.38)], f) })
     const o = p(0, 0, 3.9); k.strokeStyle = '#fff'; k.lineWidth = 1.5; each(3, i => { const f = wrap(t * 0.5 + i / 3); k.globalAlpha = 0.7 * (1 - f); k.beginPath(); k.ellipse(o.x, o.y, 4 + f * 20, 2 + f * 10, 0, 0, TAU); k.stroke() }); k.globalAlpha = 1
   },
+  // The shuttle runs across and back, and leaves a row of light in the cloth.
+  loom: (k, t, p, front) => {
+    if (!front) return
+    const go = wrap(t * 0.45) * 2, x = -1.1 + 2.2 * (go < 1 ? go : 2 - go), row = Math.floor(t * 0.9) % 8, z = 2.95 - (row + 0.5) * 0.28, from = go < 1 ? -1.15 : 1.15
+    k.globalAlpha = 0.6; flat(k, [p(from, 0.63, z - 0.1), p(x, 0.63, z - 0.1), p(x, 0.63, z + 0.1), p(from, 0.63, z + 0.1)], '#fff6cf'); k.globalAlpha = 1
+    dab(k, bit('octa', PAL.water, 4.5), p(x, 0.75, z - 0.12))
+  },
   // Pages take off from the roof.
   library: (k, t, p, front) => front && each(5, i => { const f = wrap(t * 0.17 + i / 5), a = t * 0.8 + i * 2.1, q = p(Math.cos(a) * (0.3 + f), Math.sin(a) * (0.3 + f), 2.7 + 2.3 * f), w = 4.5, h = Math.sin(t * 9 + i) * 2.4; k.globalAlpha = Math.min(1, f * 6, (1 - f) * 2.5); flat(k, [q, { x: q.x - w, y: q.y - h }, { x: q.x - w, y: q.y - h - 3.4 }, { x: q.x, y: q.y - 3.4 }], '#ffffff'); flat(k, [q, { x: q.x + w, y: q.y - h }, { x: q.x + w, y: q.y - h - 3.4 }, { x: q.x, y: q.y - 3.4 }], '#dcd8f4'); k.globalAlpha = 1 }),
   garden: (k, t, p, front) => each(4, i => { const a = t * (0.5 + i * 0.09) + i * 1.7, x = 1.8 * Math.cos(a), y = 1.8 * Math.sin(a); if (x + y > 0 !== front) return; const q = p(x, y, 1.2 + 0.5 * Math.sin(t * 1.7 + i * 2)), w = 1.2 + 3.4 * Math.abs(Math.sin(t * 8 + i)), c = [PAL.gate, PAL.seed, PAL.cobalt, PAL.blossom][i]; flat(k, [q, { x: q.x - w, y: q.y - 4.4 }, { x: q.x - w, y: q.y + 1.6 }], c); flat(k, [q, { x: q.x + w, y: q.y - 4.4 }, { x: q.x + w, y: q.y + 1.6 }], c) }),
