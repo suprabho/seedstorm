@@ -160,6 +160,19 @@ export const pyramid=(k=5)=>{const S=[],C=[PAL.sand,PAL.gate,PAL.sand,PAL.blosso
 export const signalHouse=()=>{const S=[box(-1.25,-1.25,0,1.25,1.25,.2,PAL.stone),box(-1,-1,.2,1,1,2.4,PAL.leaf)],on=[[1,0,1,1],[0,1,1,0],[1,1,0,1]];
   on.forEach((row,j)=>row.forEach((v,i)=>{const a=-.78+i*.42,z=.5+j*.6,c=v?PAL.seed:PAL.ink;S.push(box(a,1,z,a+.3,1.05,z+.38,c),box(1,-a-.3,z,1.05,-a,z+.38,c))}));
   S.push(box(-1.1,-1.1,2.4,1.1,1.1,2.55,PAL.white),prism(8,.2,.12,2.55,3.3,PAL.white),prism(12,.12,.72,3.3,3.62,PAL.water),solid('ball',.17,PAL.gate,3.85));return Object.assign(S,{ordered:true})};
+/* a loom whose cloth weaves each row from the row above: a thread is coral where the two over it differ */
+export const loom=()=>{const S=[box(-1.6,-1.15,0,1.6,1.35,.16,PAL.stone)],n=15,w=2.3/n,rows=[Array.from({length:n},(_,i)=>+(i===7))];
+  for(let j=1;j<8;j++)rows.push(rows[j-1].map((_,i)=>(rows[j-1][i-1]||0)^(rows[j-1][i+1]||0)));
+  const roll=(y,z,q,c)=>extrude(Array.from({length:10},(_,i)=>[y+q*Math.cos(i*Math.PI/5),z+q*Math.sin(i*Math.PI/5)]),-1.3,1.3,c,{axis:'x'});
+  for(const x of[-1.45,1.3])S.push(box(x,-.95,.16,x+.15,-.75,2.5,PAL.cobalt));
+  S.push(roll(-.85,2.45,.17,PAL.sand));
+  for(const x of[-1.45,1.3])S.push(box(x,-.75,2.4,x+.15,.5,2.55,PAL.cobalt));
+  S.push(hull([[-1.15,-.85,2.6],[1.15,-.85,2.6],[1.15,.55,3.02],[-1.15,.55,3.02],[-1.15,-.85,2.64],[1.15,-.85,2.64],[1.15,.55,3.06],[-1.15,.55,3.06]],PAL.white));
+  S.push(box(-1.45,.45,.16,-1.3,.7,3.1,PAL.cobalt),box(-1.15,.52,.62,1.15,.58,2.95,PAL.white));
+  rows.forEach((row,j)=>row.forEach((v,i)=>S.push(box(-1.15+i*w,.58,2.95-(j+1)*.28,-1.15+(i+1)*w,.62,2.95-j*.28,v?PAL.gate:(i+j)%2?PAL.sand:mix(PAL.sand,'#ffffff',.5)))));
+  S.push(roll(.57,3.02,.17,PAL.sand),box(1.3,.45,.16,1.45,.7,3.1,PAL.cobalt),roll(.62,.5,.24,PAL.blossom));
+  S.push(solid('ball',.27,PAL.water,.43,{x:-.85,y:1.05}),solid('ball',.21,PAL.seed,.37,{x:-.3,y:1.1}),solid('ball',.24,PAL.leafB,.4,{x:.95,y:1.05}));
+  return Object.assign(S,{ordered:true})};
 /* ---- levels: the same building, raised up and lit ---- */
 export function atLevel(t,level=1){
   if(level<2)return t;
@@ -182,7 +195,7 @@ export const garden=()=>Object.assign([prism(10,1.5,1.5,0,.3,PAL.white),...move(
 export const planetarium=()=>{const k=28,R=(a,b)=>{const S=[];for(let i=0;i<k;i++){const t=(i+.5)/k*2*Math.PI,f=Math.cos(t)+Math.sin(t)>0;if(f!==b)continue;const q=[i,i+1].map(j=>j/k*2*Math.PI),T=(r,g,z)=>[r*Math.cos(g),r*Math.sin(g),2+.28*r*Math.sin(g-.6)+z];
   S.push(hull(q.flatMap(g=>[T(1.35,g,0),T(1.8,g,0),T(1.35,g,.07),T(1.8,g,.07)]),PAL.seed,{even:true}))}return S};
   return Object.assign([prism(8,1.3,1.1,0,.35,PAL.stone),prism(8,.6,.35,.35,1.1,PAL.white),...R(0,false),solid('ball',1.02,PAL.cobalt,2),...R(0,true)],{ordered:true})};
-export const BUILDINGS={granary,aqueduct,orchard,lighthouse,observatory,weatherTower,workshop,clockTower,pyramid,signalHouse},WONDERS={library,garden,stepwell,planetarium};
+export const BUILDINGS={granary,aqueduct,orchard,lighthouse,observatory,weatherTower,workshop,clockTower,pyramid,signalHouse,loom},WONDERS={library,garden,stepwell,planetarium};
 
 /* ---- output helpers ---- */
 export const toSVG=(polys,U=26,ox=0,oy=0)=>polys.map(({pts,fill,alpha})=>{const f=alpha<1?` fill-opacity="${alpha}"`:` stroke="${fill}" stroke-width=".6" stroke-linejoin="round"`;

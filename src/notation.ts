@@ -80,15 +80,18 @@ export function drawMath(s: Setting, px: number, color: string) {
   return cv
 }
 /**
- * Draws one line of plain text on a canvas, `px` tall or smaller if it would be wider than `max`. Some phones measure text a little
+ * Draws plain text on a canvas, with a new line after each comma and space, `px` tall or smaller if it would be wider than `max`. Some phones measure text a little
  * narrower than they draw it, so the canvas has room to spare and the browser centres the text itself.
  */
 export function drawLine(text: string, px: number, max: number, color: string) {
   const cv = document.createElement('canvas'), c = cv.getContext('2d')!, font = (size: number) => `700 ${size}px Jost, "Century Gothic", sans-serif`
-  cv.width = Math.ceil(max * 1.2); cv.height = Math.ceil(px * 1.5)
-  c.font = font(px); c.font = font(px * Math.min(1, max / c.measureText(text).width))
-  c.textAlign = 'center'; c.fillStyle = color
-  c.fillText(text, cv.width / 2, cv.height / 2 + px * 0.33)
+  const lines = text.split(', '), step = px * 1.1
+  cv.width = Math.ceil(max * 1.2); cv.height = Math.ceil(px * 1.5 + step * (lines.length - 1))
+  lines.forEach((line, i) => {
+    c.font = font(px); c.font = font(px * Math.min(1, max / c.measureText(line).width))
+    c.textAlign = 'center'; c.fillStyle = color
+    c.fillText(line, cv.width / 2, cv.height / 2 + px * 0.33 + (i - (lines.length - 1) / 2) * step)
+  })
   return cv
 }
 /** The sign only comes in a thin weight, so an outline brings it up to the bold letters beside it. */

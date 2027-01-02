@@ -42,6 +42,11 @@ const order = (r: Rng, ask: string, values: Record<string, number>, why: string)
 const graph = (r: Rng, kind: CurveKind, why: (k: Curve) => string): Question => { const target = makeCurve(r, kind); return { kind: 'graph', ask: 'Match the dotted curve.', target, why: why(target) } }
 const drawn = (picture: P.Picture, q: Question): Question => ({ ...q, picture })
 
+/** Where a rule takes you: times `m`, then add `b`, over and over. The start comes first. */
+const follow = (a: number, m: number, b: number, goes: number) => { const s = [a]; for (let i = 0; i < goes; i++) s.push(s[i] * m + b); return s }
+/** "× 2 + 3", or only the part that does something. */
+const rule = (m: number, b: number) => [m === 1 ? '' : `× ${m}`, b === 0 ? '' : b < 0 ? `− ${f(-b)}` : `+ ${f(b)}`].filter(Boolean).join(' ')
+
 export const QUESTIONS: Record<BuildingId, Make[]> = {
   granary: [
     (r, l) => {
@@ -462,6 +467,54 @@ export const QUESTIONS: Record<BuildingId, Make[]> = {
     (r, l) => {
       const len = l === 1 ? 4 : l === 2 ? 6 : 8, bits = Array.from({ length: len }, () => int(r, 0, 1)), ones = bits.filter(Boolean).length
       return drawn(P.evenLamp(bits), number(`A code adds one last digit, 0 or 1, so the number of 1s is always even. What is the last digit for ${bits.join('')}?`, ones % 2, `There ${ones === 1 ? 'is 1 one' : `are ${ones} ones`}, which is ${ones % 2 ? 'odd, so add a 1' : 'even already, so add a 0'}. If one digit gets flipped on the way, the count turns odd and you know.`, x => (x === 0 || x === 1) && bits.reduce((p, b) => p ^ b, x) === 0))
+    },
+  ],
+  loom: [
+    (r, l) => {
+      const m = l === 1 ? 2 : pick(r, [2, 3]), up = r() < 0.5, b = int(r, 1, 3 + 2 * l), a = up ? int(r, 1, 4 + l) : b + int(r, 1, 4), k = l === 3 ? 4 : 3, s = follow(a, m, up ? b : -b, k)
+      return drawn(P.chain(s, rule(m, up ? b : -b), [0]), number(`Start with ${a}. ${m === 2 ? 'Double' : 'Triple'} it, then ${up ? 'add' : 'take away'} ${b}. Do that ${k} times in all. Where do you end?`, s[k], `Use each answer to make the next: ${s.map(f).join(' → ')}.`, x => { let v = x; for (let i = 0; i < k; i++) v = (v + (up ? -b : b)) / m; return near(v, a) }))
+    },
+    (r, l) => {
+      const m = l === 1 ? 2 : pick(r, [2, 3]), b = int(r, 1, 3 + 2 * l), a = int(r, 2, 5 + 2 * l), k = l === 1 ? 2 : 3, s = follow(a, m, b, k)
+      return drawn(P.chain(s, rule(m, b), [k]), number(`A rule says: ${m === 2 ? 'double' : 'triple'} it, then add ${b}. After ${k} goes you have ${f(s[k])}. What did you start with?`, a, `Undo the last thing first: take away ${b}, then ${m === 2 ? 'halve' : 'divide by 3'}. Going back: ${[...s].reverse().map(f).join(' → ')}.`, x => { let v = x; for (let i = 0; i < k; i++) v = v * m + b; return v === s[k] }))
+    },
+    (r, l) => {
+      const a = int(r, 1, 4 * l), b = int(r, a + 1, 4 + 5 * l), s = [a, b]; for (let i = 0; i < 3; i++) s.push(s[i] + s[i + 1])
+      const gap = l === 1 ? 2 : 1, shown = s.map((v, i) => (i === gap ? '?' : f(v)))
+      return drawn(P.missing(s, gap), number(`Each number is the two before it added together. Which number is missing? ${shown.join(', ')}`, s[gap], gap === 2 ? `Add the two before it: ${a} + ${b} = ${s[2]}. Check with the next one: ${b} + ${s[2]} = ${s[3]}.` : `The first two make the third, so take away: ${s[2]} − ${a} = ${b}. Check with the next one: ${b} + ${s[2]} = ${s[3]}.`, x => (gap === 2 ? x + b === s[3] : x + s[2] === s[3] && a + x === s[2])))
+    },
+    (r, l) => {
+      const n = int(r, 2 + l, 4 + 2 * l), ways = [1, 2]; while (ways.length < n) ways.push(ways[ways.length - 1] + ways[ways.length - 2])
+      return drawn(P.stairWays(n, ways), number(`You climb ${n} stairs, taking 1 or 2 at a time. How many different ways are there?`, ways[n - 1], `The last move is 1 stair or 2, so add the ways to reach the two stairs before: ${ways[n - 3]} + ${ways[n - 2]} = ${ways[n - 1]}. From the first stair up, the ways go ${ways.join(', ')}.`, x => { let c = 0; for (let twos = 0; 2 * twos <= n; twos++) c += choose(n - twos, twos); return c === x }))
+    },
+    (r, l) => {
+      const d = l === 1 ? 2 : pick(r, [2, 3, 4]), k = int(r, 2, 6 + 5 * l) * (d - 1), y = (k * d) / (d - 1), off = d * int(r, 1, 3), a = off < y && r() < 0.5 ? y - off : y + off, part = d === 2 ? 'Halve it' : `Divide it by ${d}`
+      return drawn(P.settles(a, d, k, y), number(`Start with ${f(a)}. ${part}, then add ${k}. Keep doing that for ever. Which number do you settle at?`, y, `It settles where the rule changes nothing. ${y} ÷ ${d} + ${k} = ${y / d} + ${k} = ${y}. Anywhere else, each go brings you ${d} times closer to ${y}.`, x => { let v = a; for (let i = 0; i < 80; i++) v = v / d + k; return Math.abs(v - x) < 1e-6 }))
+    },
+    (r, l) => {
+      const m = pick(r, l === 1 ? [2, 3] : [2, 3, 4]), b = pick(r, [-1, 1]) * int(r, 1, 1 + 2 * l), a = Math.max(1, -b) + int(r, 1, 4), s = follow(a, m, b, 3)
+      // The wrong rules all make the second number too, so the third has to be checked.
+      const rules = Object.fromEntries([m, 1, m + 1, m === 2 ? 4 : m - 1].map(q => [rule(q, s[1] - q * a), q])), right = rule(m, b)
+      return drawn(P.missing(s, -1), choice(r, `Which rule makes this list? ${s.map(f).join(', ')}`, right, Object.keys(rules), `Try it all the way: ${s.slice(0, 3).map((v, i) => `${f(v)} ${right} = ${f(s[i + 1])}`).join(', then ')}. The other rules get from ${a} to ${s[1]}, but then they miss ${f(s[2])}.`, o => { const q = rules[o]; return s.slice(1).every((v, i) => v === q * s[i] + s[1] - q * a) }))
+    },
+    (r, l) => {
+      const size = l === 1 ? 4 : l === 2 ? 5 : 6, names = ['Blue', 'Gold', 'Green', 'Red'], first = mix(r, [0, 1, 2, 3]); while (first.length < size) { const c = int(r, 0, 3); if (c !== first[first.length - 1] && (first.length < size - 1 || c !== first[0])) first.push(c) }
+      const n = int(r, 4 * size, 20 * l + 10 * size), at = (n - 1) % size, left = n % size
+      return drawn(P.threads(first, n), choice(r, `Threads repeat in this order: ${first.map(c => names[c].toLowerCase()).join(', ')}. What colour is thread ${n}?`, names[first[at]], names, `The pattern is ${size} threads long. ${n} ÷ ${size} ${left ? `is ${Math.floor(n / size)} whole patterns with ${left} left over, so count ${left} along` : `is exactly ${n / size} patterns, so it is the last in the pattern`}: ${names[first[at]].toLowerCase()}.`, o => { let c = 0; for (let i = 1; i < n; i++) c = (c + 1) % size; return names[first[c]] === o }))
+    },
+    (r, l) => {
+      const k = int(r, 3 + l, 5 + l), s = [1, 1]; while (s.length < k) s.push(s[s.length - 1] + s[s.length - 2])
+      const a = s[k - 1], b = s[k - 1] + s[k - 2]
+      return drawn(P.goldenSquares(s), number(`Squares with sides ${s.join(', ')} fit together to make one rectangle. What is its area?`, a * b, `The last square sets the short side, ${a}. The last two sit side by side, so the long side is ${s[k - 2]} + ${a} = ${b}. The area is ${a} × ${b} = ${f(a * b)}.`, x => s.reduce((t, v) => t + v * v, 0) === x))
+    },
+    (r, l) => {
+      const s = [1, 1]; while (s.length < 24) s.push(s[s.length - 1] + s[s.length - 2])
+      const i = int(r, 7 + 2 * l, 12 + 3 * l), v = s[i], wrong = [1.2, 2, 2.5].map(q => f(Math.round(v * q)))
+      return drawn(P.goldenStep(v, s[i + 1]), choice(r, `In 1, 1, 2, 3, 5, 8, … each number is the two before it added together. One of them is ${f(v)}. Which comes next?`, f(s[i + 1]), wrong, `Far along this list, each number is about 1.618 times the one before. That is the golden ratio. ${f(v)} × 1.618 ≈ ${f(Math.round(v * 1.618))}, and the closest here is ${f(s[i + 1])}.`, o => { const x = Number(o.replace(/,/g, '')); let p = 1, q = 1; while (q < x) [p, q] = [q, p + q]; return q === x && p === v }))
+    },
+    (r, l) => {
+      const k = l === 1 ? int(r, 2, 4) : int(r, 3, 5), holes = l === 3 && r() < 0.5, y = holes ? (3 ** k - 1) / 2 : 3 ** k, s = Array.from({ length: k }, (_, i) => 3 ** i)
+      return drawn(P.triangles(k), number(`Cut the middle out of a triangle and 3 smaller ones are left. Do the same to each of those, and so on. After ${k} rounds, how many ${holes ? 'holes' : 'triangles'} are there?`, y, holes ? `Each round cuts one hole in every triangle there is: ${s.join(' + ')} = ${y}.` : `Every triangle turns into 3, so multiply by 3 each round: ${s.join(' → ')} → ${y}.`, x => { let t = 1, h = 0; for (let i = 0; i < k; i++) { h += t; t += t + t } return (holes ? h : t) === x }))
     },
   ],
 }

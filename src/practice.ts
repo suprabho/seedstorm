@@ -123,6 +123,13 @@ export const PRACTICE: Record<PlotId, Practice[]> = {
     { id: 'sumPlan', name: 'Sum up to free', hint: 'Choose the gate that makes a stone free, even if it gives you less at first.', start: [15, 50], ahead: true, needs: freeStone, parts: [{ gate: ['sum', 'add'] }, { wall: ['geode', 'amber', 'basalt'] }, { gate: ['add', 'times'] }], used: hasStone('geode', 'amber') },
     { id: 'sumPower', name: 'Sum or power', hint: 'The sum is a fixed number to add. The power grows with your count.', start: [20, 60], parts: [{ gate: ['sum', 'power'] }, { wall: ['halite', 'marble', 'amber'] }, { gate: ['power', 'sum'] }], used: hasGate('sum', 'power') },
   ],
+  loom: [
+    { id: 'lampGates', name: 'Read the lamps', hint: 'The small ₂ means binary. From the right, the places are worth 1, 2, 4, 8, … so 1101₂ is 8 + 4 + 1 = 13.', start: [12, 40], parts: [{ gate: ['binary', 'times'] }, { gate: ['binary', 'add'] }, { gate: ['binary', 'times'] }], used: hasGate('binary') },
+    { id: 'lampLength', name: 'Count the places', hint: 'One more place doubles what the first 1 is worth. 10000₂ is 16, and 100000₂ is 32.', start: [30, 90], parts: [{ gate: ['binary', 'percent'] }, { gate: ['binary', 'addTimes'] }, { gate: ['binary', 'percent'] }], used: hasGate('binary', 'percent') },
+    { id: 'lampSum', name: 'Binary or a sum', hint: '11100₂ is 16 + 8 + 4, which is 28. ∑ₖ₌₁⁷ k is 28 too.', start: [20, 60], parts: [{ gate: ['binary', 'sum'] }, { wall: ['amber', 'marble', 'basalt'] }, { gate: ['sum', 'binary'] }], used: hasGate('binary', 'sum') },
+    { id: 'lampPlan', name: 'Light the way', hint: 'Choose the gate that makes a stone free, even if it gives you less at first.', start: [12, 40], ahead: true, needs: freeStone, parts: [{ gate: ['binary', 'add'] }, { wall: ['geode', 'amber', 'basalt'] }, { gate: NUMBERS }], used: hasStone('geode', 'amber') },
+    { id: 'lampLine', name: 'Lamps, then launch', hint: 'Grow with the lamps first. A bigger swarm cuts a wider path.', start: [15, 40], parts: [{ gate: ['binary', 'times'] }, { gate: ['binary', 'half'] }, { curve: 'line' }], used: r => r.stages.some(s => s.type === 'curve') && hasGate('binary', 'half')(r) },
+  ],
 }
 const ALL = Object.values(PRACTICE).flat()
 export const practiceOf = (id: string) => ALL.find(p => p.id === id)
